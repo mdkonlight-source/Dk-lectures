@@ -5,7 +5,7 @@ const DK = {
 
   // "Meet DK" section on the Home screen. Edit the text freely.
   about: {
-    name: "DK",
+    name: "Dineshkumar",
     role: "Physics teacher, DK Lectures",
     text: "I teach physics on the DK Lectures YouTube channel for NEET and JEE students. My aim is simple: make the concept clear first, then practise until it feels easy."
   },
