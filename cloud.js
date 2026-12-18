@@ -6,6 +6,7 @@ const E=esc, tr=(en,ta)=>t(en,ta);
 const baseline={lectures:[...DK.lectures],notes:[...DK.notes],live:DK.live};
 const URL_BASE=location.origin+location.pathname.replace(/index\.html$/,"");
 const enabled=!!(C&&C.configured(cfg)&&globalThis.supabase?.createClient);
+let googleReady=false;
 let client=null,user=null,isAdmin=false,initializing=enabled,recovery=false,authMode="signin",authBusy=false,authMessage="",authError=false;
 let events=[],pending=[],syncState="guest",syncBusy=false,syncAgain=false,syncJob=null,syncTimer=null,storageFailed=false,epoch=0;
 let contentRows=[],contentState=enabled?"loading":"guest",adminRows=[],adminStats=null,adminBusy=false,adminMessage="",adminError=false,editRow=null,editorKind="lecture",adminLoaded=false;
@@ -18,6 +19,18 @@ const contentKey=cloudPrefix+"public-content";
 const msg=e=>C.clean(e?.message||"Request failed. Please try again.",250);
 const userId=()=>user?.id||null;
 function repaintAccount(){if(routeName()==="account")paint();updateAccountLink()}
+async function checkGoogle(){
+ if(!client||cfg.googleLoginEnabled!==true)return;
+ try{
+  const response=await fetch(cfg.projectUrl.replace(/\/$/,"")+"/auth/v1/settings",{headers:{apikey:cfg.publishableKey},cache:"no-store",redirect:"error"});
+  if(!response.ok)throw Error("Auth settings unavailable");
+  const settings=await response.json();
+  googleReady=settings?.external?.google===true&&settings?.disable_signup!==true;
+ }catch{googleReady=false}
+ const section=document.getElementById("dk-google-entry");
+ if(section)section.hidden=!googleReady;
+}
+
 function repaintAdmin(){if(routeName()==="admin")paint()}
 function updateAccountLink(){const a=document.getElementById("dk-account-link");if(a){a.textContent=user?tr("My account","என் கணக்கு"):tr("Sign in","உள்நுழை");a.setAttribute("aria-current",routeName()==="account"?"page":"false")}}
 function updateStudyLabel(){const el=document.getElementById("p4-study-status");if(!el)return;if(user){el.textContent=tr("Signed in · "+syncText(),"உள்நுழைந்தது · "+syncText());const a=document.createElement("a");a.href="#account";a.textContent=tr("My account","என் கணக்கு");el.append(" · ",a)}}
@@ -156,7 +169,7 @@ function accountView(){
  }
  let sign=authMode==="signin",register=authMode==="signup",reset=authMode==="reset";
  let canReg=cfg.emailSignupEnabled===true;
- return html+'<div class="p4-auth-layout"><form class="p4-panel p4-form" id="p4-auth"><h2>'+(register?tr("Create an account","கணக்கை உருவாக்கு"):reset?tr("Reset password","கடவுச்சொல்லை மீட்டமை"):tr("Student sign in","மாணவர் உள்நுழைவு"))+'</h2>'+feedback(authMessage,authError)+(register&&!canReg?'<p class="sub">'+tr("New email registration is not open yet. Use guest learning or an existing account.","புதிய மின்னஞ்சல் பதிவு இன்னும் திறக்கப்படவில்லை.")+'</p>':input("email",tr("Email address","மின்னஞ்சல் முகவரி"),"","email",'required autocomplete="email"')+(reset?"":input("password",tr("Password","கடவுச்சொல்"),"","password",'required '+(register?'minlength="8" autocomplete="new-password"':'autocomplete="current-password"')))+(register?'<label class="p4-check"><input name="consent" type="checkbox" required> '+tr("I am allowed to create this account. If I am under 18, I have parent/guardian permission.","இந்தக் கணக்கை உருவாக்க அனுமதி உள்ளது. 18 வயதுக்குக் குறைவானால் பெற்றோர் அனுமதி உள்ளது.")+'</label>':'')+'<button type="submit" class="btn" '+(authBusy?"disabled":"")+'>'+(register?tr("Create account","கணக்கை உருவாக்கு"):reset?tr("Send reset link","மீட்டமைப்பு இணைப்பு அனுப்பு"):tr("Sign in","உள்நுழை"))+'</button>')+(sign&&cfg.googleLoginEnabled?btn("google",tr("Continue with Google","Google மூலம் தொடர்க"),"btn alt"):'')+'<div class="p4-auth-links">'+(sign?btn("signup",tr("Create account","கணக்கை உருவாக்கு"),"p4-text-button")+btn("reset",tr("Forgot password?","கடவுச்சொல் மறந்துவிட்டதா?"),"p4-text-button"):btn("signin",tr("Back to sign in","உள்நுழைவுக்குத் திரும்பு"),"p4-text-button"))+'</div><a href="#tests" class="p4-guest-link">'+tr("Continue as guest →","விருந்தினராகத் தொடர்க →")+'</a></form><section class="p4-panel p4-benefits"><h2>'+tr("Learn on your own schedule","உங்கள் வேகத்தில் கற்றுக்கொள்ளுங்கள்")+'</h2><p>'+tr("Your completed practice and saved questions follow your account. You can still learn without registering.","உங்கள் பயிற்சி முன்னேற்றத்தை கணக்கில் சேமிக்கலாம். பதிவு செய்யாமலும் கற்கலாம்.")+'</p><ul><li>'+tr("Chapter-wise practice bank","பாடவாரி பயிற்சி")+'</li><li>'+tr("Timed mock tests and solutions","நேரமிட்ட மாதிரி தேர்வுகள்")+'</li><li>'+tr("Cross-device saved progress","சாதனங்களுக்கு இடையிலான முன்னேற்றம்")+'</li></ul><p class="p4-small">'+tr("Use a parent/guardian's email with their permission if appropriate. We do not ask for your age, address or school.","தேவைப்பட்டால் பெற்றோர்களின் அனுமதியுடன் அவர்கள் மின்னஞ்சலைப் பயன்படுத்துங்கள்.")+'</p></section></div></div>'
+ return html+'<div class="p4-auth-layout"><form class="p4-panel p4-form" id="p4-auth"><h2>'+(register?tr("Create an account","கணக்கை உருவாக்கு"):reset?tr("Reset password","கடவுச்சொல்லை மீட்டமை"):tr("Student sign in","மாணவர் உள்நுழைவு"))+'</h2>'+feedback(authMessage,authError)+(register&&!canReg?'<p class="sub">'+tr("New email registration is not open yet. Use guest learning or an existing account.","புதிய மின்னஞ்சல் பதிவு இன்னும் திறக்கப்படவில்லை.")+'</p>':input("email",tr("Email address","மின்னஞ்சல் முகவரி"),"","email",'required autocomplete="email"')+(reset?"":input("password",tr("Password","கடவுச்சொல்"),"","password",'required '+(register?'minlength="8" autocomplete="new-password"':'autocomplete="current-password"')))+(register?'<label class="p4-check"><input name="consent" type="checkbox" required> '+tr("I am allowed to create this account. If I am under 18, I have parent/guardian permission.","இந்தக் கணக்கை உருவாக்க அனுமதி உள்ளது. 18 வயதுக்குக் குறைவானால் பெற்றோர் அனுமதி உள்ளது.")+'</label>':'')+'<button type="submit" class="btn" '+(authBusy?"disabled":"")+'>'+(register?tr("Create account","கணக்கை உருவாக்கு"):reset?tr("Send reset link","மீட்டமைப்பு இணைப்பு அனுப்பு"):tr("Sign in","உள்நுழை"))+'</button>')+(sign&&cfg.googleLoginEnabled?'<div id="dk-google-entry" '+(googleReady?"":"hidden")+'>'+btn("google",tr("Continue with Google","Google மூலம் தொடர்க"),"btn alt")+'<p class="p4-small">'+tr("An account will be created on first sign-in. If you are under 18, use guest mode or ask your parent/guardian to create and supervise your account.","முதல் உள்நுழைவில் கணக்கு உருவாகும். 18 வயதுக்குக் குறைவானவர்கள் பெற்றோரின் உதவியுடன் கணக்கை உருவாக்கவும் அல்லது விருந்தினர் முறையைப் பயன்படுத்தவும்.")+'</p></div>':'')+'<div class="p4-auth-links">'+(sign?btn("signup",tr("Create account","கணக்கை உருவாக்கு"),"p4-text-button")+btn("reset",tr("Forgot password?","கடவுச்சொல் மறந்துவிட்டதா?"),"p4-text-button"):btn("signin",tr("Back to sign in","உள்நுழைவுக்குத் திரும்பு"),"p4-text-button"))+'</div><a href="#tests" class="p4-guest-link">'+tr("Continue as guest →","விருந்தினராகத் தொடர்க →")+'</a></form><section class="p4-panel p4-benefits"><h2>'+tr("Learn on your own schedule","உங்கள் வேகத்தில் கற்றுக்கொள்ளுங்கள்")+'</h2><p>'+tr("Your completed practice and saved questions follow your account. You can still learn without registering.","உங்கள் பயிற்சி முன்னேற்றத்தை கணக்கில் சேமிக்கலாம். பதிவு செய்யாமலும் கற்கலாம்.")+'</p><ul><li>'+tr("Chapter-wise practice bank","பாடவாரி பயிற்சி")+'</li><li>'+tr("Timed mock tests and solutions","நேரமிட்ட மாதிரி தேர்வுகள்")+'</li><li>'+tr("Cross-device saved progress","சாதனங்களுக்கு இடையிலான முன்னேற்றம்")+'</li></ul><p class="p4-small">'+tr("Use a parent/guardian's email with their permission if appropriate. We do not ask for your age, address or school.","தேவைப்பட்டால் பெற்றோர்களின் அனுமதியுடன் அவர்கள் மின்னஞ்சலைப் பயன்படுத்துங்கள்.")+'</p><p class="p4-small"><a href="privacy.html">'+tr("Privacy & account information","தனியுரிமை மற்றும் கணக்கு") +'</a></p></section></div></div>'
 }
 function adminLabel(kind){return {lecture:"Lectures",note:"Notes / PDFs",question:"Questions",live:"Live classes"}[kind]||kind}
 function rowTitle(r){return r.kind==="question"?r.payload.q:r.payload.title}
@@ -245,7 +258,7 @@ app.addEventListener("click",async e=>{
   if(k==="logout"&&pending.length){const success=await sync();if(!success||pending.length){authError=true;authMessage="Some records have not synced. Reconnect and tap Sync now, or use Sign out offline. Pending records remain on this browser.";repaintAccount();return}}
   const {error}=await client.auth.signOut({scope:"local"});if(error){authMessage=msg(error);authError=true}else{authMessage="";authError=false;await handleSession(null,"SIGNED_OUT")}repaintAccount();return
  }
- if(k==="google"&&client&&cfg.googleLoginEnabled){try{const {error}=await client.auth.signInWithOAuth({provider:"google",options:{redirectTo:URL_BASE}});if(error)throw error}catch(e){authError=true;authMessage=msg(e);repaintAccount()}return}
+ if(k==="google"&&client&&googleReady){try{const {error}=await client.auth.signInWithOAuth({provider:"google",options:{redirectTo:URL_BASE}});if(error)throw error}catch(e){authError=true;authMessage=msg(e);repaintAccount()}return}
  if(routeName()!=="admin"||!isAdmin||!user)return;
  if(k==="refreshAdmin"){loadAdmin();return}
  if(k==="newItem"){editRow=null;editorKind="lecture";repaintAdmin();return}
@@ -260,7 +273,7 @@ app.addEventListener("submit",async e=>{
 });
 document.getElementById("language")?.addEventListener("click",updateAccountLink);
 window.addEventListener("hashchange",()=>{updateAccountLink();if(routeName()==="tests")updateStudyLabel();if(routeName()==="admin"&&isAdmin&&!adminLoaded)loadAdmin()});
-window.addEventListener("online",()=>{if(user)scheduleSync(50);refreshContent()});
+window.addEventListener("online",()=>{if(user)scheduleSync(50);refreshContent();checkGoogle()});
 window.addEventListener("focus",()=>{if(user)scheduleSync(500)});
 if(enabled){
  try{
@@ -269,9 +282,9 @@ if(enabled){
   client.auth.onAuthStateChange((event,session)=>{setTimeout(()=>handleSession(session,event),0)});
   // INITIAL_SESSION is emitted by the SDK. A fallback makes blocked sessions readable.
   setTimeout(()=>{if(initializing){initializing=false;repaintAccount()}},12000);
-  refreshContent();setInterval(()=>{if(user)scheduleSync(0)},60000)
+  refreshContent();checkGoogle();setInterval(()=>{if(user)scheduleSync(0)},60000)
  }catch(e){initializing=false;authMessage=msg(e);authError=true}
 }
 route();updateAccountLink();
-if(globalThis.DK_TEST_MODE)globalThis.DK_PHASE4_TEST={get user(){return user},get isAdmin(){return isAdmin},get events(){return events},get pending(){return pending},handleSession,accountView,adminView,record,sync,applyContent};
+if(globalThis.DK_TEST_MODE)globalThis.DK_PHASE4_TEST={checkGoogle,get googleReady(){return googleReady},get user(){return user},get isAdmin(){return isAdmin},get events(){return events},get pending(){return pending},handleSession,accountView,adminView,record,sync,applyContent};
 })();
