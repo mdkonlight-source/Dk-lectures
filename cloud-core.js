@@ -74,7 +74,7 @@ function validateContent(kind,p){
  if(kind==="live"){const url=https(p.url);let start=new Date(p.start);if(!url||!Number.isFinite(start.getTime()))return null;return {title,start:start.toISOString(),url}}
  const exam=p.exam,grade=Number(p.grade),subject=clean(p.subject,40);
  if(!exams.has(exam)||![0,11,12].includes(grade)||!["Physics","Mathematics","Chemistry","Biology"].includes(subject))return null;
- if(kind==="note"){let url=https(p.url);if(!url)return null;return {title,ta,exam,grade,subject,url,storagePath:clean(p.storagePath,180)}}
+ if(kind==="note"){let url=https(p.url);if(!url)return null;const chapter=clean(p.chapter,10);return {title,ta,exam,grade,subject,url,storagePath:clean(p.storagePath,180),...(/^n(?:11|12)-(?:0[1-9]|1[0-4])$/.test(chapter)&&grade===Number(chapter.slice(1,3))&&subject==="Physics"?{chapter}:{})}}
  const topic=clean(p.topic,100),count=Number(p.count);
  let media=p.playlist&&/^[A-Za-z0-9_-]{10,100}$/.test(p.playlist)?{playlist:p.playlist}:p.id&&/^[A-Za-z0-9_-]{11}$/.test(p.id)?{id:p.id}:null;
  if(!media||!topic||!Number.isInteger(count)||count<1||count>1000)return null;

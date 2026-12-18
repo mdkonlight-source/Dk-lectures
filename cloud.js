@@ -31,7 +31,16 @@ async function checkGoogle(){
  if(section)section.hidden=!googleReady;
 }
 
-function repaintAdmin(){if(routeName()==="admin")paint()}
+// Background refreshes must never detach a live file input or clear an unsaved form.
+function repaintAdmin(preserveForms=false){
+ if(routeName()!=="admin")return;
+ if(!preserveForms||!isAdmin||!user||!document.getElementById("p4-content-form")){paint();return}
+ const template=document.createElement("template");template.innerHTML=adminView();
+ for(const selector of ["#dk-admin-feedback",".p4-admin-metrics","#dk-admin-library"]){
+  const old=app.querySelector(selector),fresh=template.content.querySelector(selector);if(old&&fresh)old.replaceWith(fresh);
+ }
+ for(const button of app.querySelectorAll("#p4-content-form button[type=submit],#p4-pyq-form button[type=submit]"))button.disabled=adminBusy;
+}
 function updateAccountLink(){const a=document.getElementById("dk-account-link");if(a){a.textContent=user?tr("My account","என் கணக்கு"):tr("Sign in","உள்நுழை");a.setAttribute("aria-current",routeName()==="account"?"page":"false")}}
 function updateStudyLabel(){const el=document.getElementById("p4-study-status");if(!el)return;if(user){el.textContent=tr("Signed in · "+syncText(),"உள்நுழைந்தது · "+syncText());const a=document.createElement("a");a.href="#account";a.textContent=tr("My account","என் கணக்கு");el.append(" · ",a)}}
 function syncText(){if(!user)return tr("Guest mode","விருந்தினர் முறை");if(storageFailed&&pending.length)return tr("Storage unavailable · keep this tab open","சேமிப்பு இல்லை · இப்பக்கத்தை மூடாதீர்கள்");if(syncState==="syncing")return tr("Syncing…","ஒத்திசைக்கிறது…");if(pending.length)return pending.length+" "+tr("pending","நிலுவையில்");if(syncState==="error")return tr("Offline or unavailable","இணைப்பு இல்லை");if(syncState==="synced")return tr("Synced","ஒத்திசைக்கப்பட்டது");return tr("Waiting to sync","ஒத்திசைவு காத்திருக்கிறது")}
@@ -86,10 +95,10 @@ function sync(){
 }
 function resetAdmin(){isAdmin=false;adminRows=[];adminStats=null;adminLoaded=false;adminBusy=false;adminMessage="";editRow=null;editorKind="lecture"}
 async function handleSession(session,event){
- const next=session?.user||null,old=user?.id;
+ const next=session?.user||null,old=user?.id,accountChanged=next?.id!==old;
  if(event==="PASSWORD_RECOVERY")recovery=true;
  if(!next&&recovery)recovery=false;
- if(next?.id!==old){
+ if(accountChanged){
    clearTimeout(syncTimer);epoch++;syncBusy=false;syncJob=null;syncAgain=false;resetAdmin();user=next;events=[];pending=[];syncState=next?"waiting":"guest";
    if(next){
     const cached=get(cacheKey(next.id),{})||{};events=C.mergeEvents(cached.events,cached.pending);pending=C.mergeEvents(cached.pending);
@@ -98,11 +107,19 @@ async function handleSession(session,event){
    }else{P.setAccount(null);importDone=false;importKey=""}
  }
  initializing=false;
+ if(accountChanged)repaintAdmin();
  if(recovery&&next){location.hash="#account";authMode="password"}
  repaintAccount();
  if(next){
   const token=epoch;
-  try{const {data,error}=await client.rpc("dk_is_admin");if(token!==epoch)return;isAdmin=!error&&data===true;if(routeName()==="admin"&&isAdmin&&!adminLoaded)loadAdmin();repaintAccount();repaintAdmin()}catch{if(token===epoch){isAdmin=false;repaintAdmin()}}
+  try{
+   const {data,error}=await client.rpc("dk_is_admin");if(token!==epoch)return;
+   const wasAdmin=isAdmin;isAdmin=!error&&data===true;
+   if(!isAdmin&&wasAdmin){resetAdmin();repaintAdmin()}
+   else if(routeName()==="admin"&&isAdmin&&!adminLoaded&&!adminBusy)loadAdmin();
+   else if(accountChanged||wasAdmin!==isAdmin)repaintAdmin();
+   repaintAccount();
+  }catch{if(token===epoch){resetAdmin();repaintAdmin()}}
  }else repaintAdmin()
 }
 async function allContent(publishedOnly){
@@ -129,15 +146,15 @@ async function refreshContent(){
  try{let rows=await allContent(true);contentState="ready";put(contentKey,rows);applyContent(rows);return true}
  catch{contentState="offline";return false}
 }
-async function loadAdmin(){
+async function loadAdmin(preserveForms=true){
  if(!client||!user||!isAdmin||adminBusy)return;
- const id=user.id,token=epoch;adminBusy=true;adminMessage="";repaintAdmin();
+ const id=user.id,token=epoch;adminBusy=true;adminMessage="";adminError=false;repaintAdmin(preserveForms);
  try{
    const [rows,summary]=await Promise.all([allContent(false),client.rpc("dk_admin_summary")]);if(summary.error)throw summary.error;
-   if(epoch!==token||user?.id!==id)return;
+   if(epoch!==token||user?.id!==id||!isAdmin)return;
    adminRows=rows;adminStats=summary.data;adminLoaded=true
  }catch(e){if(epoch===token){adminError=true;adminMessage=msg(e)}}
- finally{if(epoch===token){adminBusy=false;repaintAdmin()}}
+ finally{if(epoch===token){adminBusy=false;repaintAdmin(preserveForms)}}
 }
 function importGuest(){
  if(!user||importDone)return;
@@ -190,7 +207,7 @@ function editor(){
  }else{
   h+=input("title","English title",p.title||"","text",'required maxlength="180"')+input("ta","Tamil title (optional)",p.ta||"","text",'maxlength="180"')+select("exam","Exam",["NEET, JEE","NEET","JEE","JEE Main","JEE Advanced"],p.exam||"NEET, JEE")+select("grade","Class",[[0,"All classes"],[11,"Class 11"],[12,"Class 12"]],p.grade??11)+select("subject","Subject",["Physics","Mathematics","Chemistry","Biology"],p.subject||"Physics");
   if(kind==="lecture")h+=input("media","YouTube video or playlist URL",p.playlist?"https://www.youtube.com/playlist?list="+p.playlist:p.id?"https://www.youtube.com/watch?v="+p.id:"","url","required")+input("topic","Chapter / topic",p.topic||"","text",'required maxlength="100"')+input("count","Videos in playlist",p.count||1,"number",'required min="1" max="1000" step="1"');
-  else h+=input("url","Public HTTPS PDF / notes URL (or upload below)",p.url||"","url")+'<label>Upload PDF (max 10 MB)<input type="file" name="pdf" accept="application/pdf,.pdf"></label><label class="p4-check"><input type="checkbox" name="publicPdf"> I understand uploaded PDFs are public even when a content entry is a draft.</label><p class="p4-small">Use material you have permission to share. Never upload student records. Unpublishing a note does not delete its public file.</p>';
+  else h+=select("noteChapter","Physics chapter",[["","Select chapter / General notes"],...DK_PRACTICE.chapters.map(c=>[c.id,"Class "+c.grade+" · "+c.name])],p.chapter||"")+input("url","Public HTTPS PDF / notes URL (or upload below)",p.url||"","url")+'<label>Upload PDF (max 10 MB)<input type="file" name="pdf" accept="application/pdf,.pdf"></label><p id="dk-pdf-selection" class="p4-small" role="status">No PDF selected.</p><label class="p4-check"><input type="checkbox" name="publicPdf"> I understand uploaded PDFs are public even when a content entry is a draft.</label><p class="p4-small">Use material you have permission to share. Never upload student records. Unpublishing a note does not delete its public file.</p>';
  }
  return h+'<label class="p4-check"><input name="published" type="checkbox" '+(p&&row?.published?"checked":"")+'> '+tr("Publish for all learners","அனைவருக்கும் வெளியிடு")+'</label><button type="submit" class="btn" '+(adminBusy?"disabled":"")+'>'+tr(row?"Save changes":"Save item",row?"மாற்றங்களைச் சேமி":"சேமி")+'</button></form>'
 }
@@ -215,7 +232,7 @@ function editor(){
 
 function adminView(){
  if(!enabled||!user||!isAdmin)return '<div class="p4-panel"><h1>'+tr("Admin dashboard","நிர்வாக பலகை")+'</h1><p class="sub">'+tr(initializing?"Checking access…":"Admin access is required. The project owner must grant the verified account database permissions.",initializing?"அணுகலைச் சரிபார்க்கிறது…":"நிர்வாக அனுமதி தேவை.")+'</p><a href="#account" class="btn">'+tr("Back to account","கணக்கிற்குத் திரும்பு")+'</a></div>';
- const stats=adminStats||{};return '<div class="p4-shell"><div class="p4-hero"><div><span class="p3-kicker">DK LECTURES · ADMIN</span><h1>'+tr("Content studio","உள்ளடக்க நிர்வாகம்")+'</h1><p>'+tr("Publish new learning resources without changing code.","குறியீட்டை மாற்றாமல் புதிய பாடங்களை வெளியிடுங்கள்.")+'</p></div><a class="btn ghost" href="#account">'+tr("Account","கணக்கு")+'</a></div>'+feedback(adminMessage,adminError)+'<div class="p4-metrics p4-admin-metrics">'+[["registered_accounts","Accounts"],["active_learners","Active learners"],["published_items","Published items"],["mock_events","Mock submissions"]].map(([key,label])=>'<div><strong>'+E(stats[key]??"—")+'</strong><span>'+label+'</span></div>').join("")+'</div>'+bulkPyqUI()+'<div class="p4-admin-grid">'+editor()+'<section class="p4-panel"><div class="p4-title-row"><h2>'+tr("Cloud content","கிளவுட் உள்ளடக்கம்")+'</h2>'+btn("refreshAdmin",tr("Refresh","புதுப்பி"),"btn alt sm",adminBusy?"disabled":"")+'</div><p class="p4-small">'+tr("Built-in Phase 3 content remains on the site. Manage additional cloud items here. Drafts are not listed for students; public PDFs remain accessible by URL.","Phase 3 உள்ளடக்கம் தொடர்ந்து கிடைக்கும். இங்கே புதிய கிளவுட் உள்ளடக்கத்தை நிர்வகிக்கலாம்.")+'</p>'+(adminBusy?'<p class="p4-small">Loading / saving…</p>':'')+'<div class="p4-library">'+(adminRows.length?adminRows.map(r=>'<article class="p4-resource"><div class="p4-title-row"><span class="p4-tag">'+E(adminLabel(r.kind))+'</span><span class="p4-state '+(r.published?"published":"draft")+'">'+(r.published?"Published":"Draft")+'</span></div><h3>'+E(rowTitle(r))+'</h3><div class="row">'+btn("edit",tr("Edit","திருத்து"),"btn alt sm",'data-id="'+E(r.id)+'"')+btn("publish",r.published?tr("Unpublish","வெளியீட்டை நீக்கு"):tr("Publish","வெளியிடு"),"btn sm",'data-id="'+E(r.id)+'" '+(adminBusy?"disabled":""))+'</div></article>').join(""):'<div class="empty">'+tr("No cloud resources added yet.","கிளவுட் வளங்கள் இன்னும் இல்லை.")+'</div>')+'</div></section></div></div>'
+ const stats=adminStats||{};return '<div class="p4-shell"><div class="p4-hero"><div><span class="p3-kicker">DK LECTURES · ADMIN</span><h1>'+tr("Content studio","உள்ளடக்க நிர்வாகம்")+'</h1><p>'+tr("Publish new learning resources without changing code.","குறியீட்டை மாற்றாமல் புதிய பாடங்களை வெளியிடுங்கள்.")+'</p></div><a class="btn ghost" href="#account">'+tr("Account","கணக்கு")+'</a></div><div id="dk-admin-feedback">'+feedback(adminMessage,adminError)+'</div><div class="p4-metrics p4-admin-metrics">'+[["registered_accounts","Accounts"],["active_learners","Active learners"],["published_items","Published items"],["mock_events","Mock submissions"]].map(([key,label])=>'<div><strong>'+E(stats[key]??"—")+'</strong><span>'+label+'</span></div>').join("")+'</div>'+bulkPyqUI()+'<div class="p4-admin-grid">'+editor()+'<section id="dk-admin-library" class="p4-panel"><div class="p4-title-row"><h2>'+tr("Cloud content","கிளவுட் உள்ளடக்கம்")+'</h2>'+btn("refreshAdmin",tr("Refresh","புதுப்பி"),"btn alt sm",adminBusy?"disabled":"")+'</div><p class="p4-small">'+tr("Built-in Phase 3 content remains on the site. Manage additional cloud items here. Drafts are not listed for students; public PDFs remain accessible by URL.","Phase 3 உள்ளடக்கம் தொடர்ந்து கிடைக்கும். இங்கே புதிய கிளவுட் உள்ளடக்கத்தை நிர்வகிக்கலாம்.")+'</p>'+(adminBusy?'<p class="p4-small">Loading / saving…</p>':'')+'<div class="p4-library">'+(adminRows.length?adminRows.map(r=>'<article class="p4-resource"><div class="p4-title-row"><span class="p4-tag">'+E(adminLabel(r.kind))+'</span><span class="p4-state '+(r.published?"published":"draft")+'">'+(r.published?"Published":"Draft")+'</span></div><h3>'+E(rowTitle(r))+'</h3><div class="row">'+btn("edit",tr("Edit","திருத்து"),"btn alt sm",'data-id="'+E(r.id)+'"')+btn("publish",r.published?tr("Unpublish","வெளியீட்டை நீக்கு"):tr("Publish","வெளியிடு"),"btn sm",'data-id="'+E(r.id)+'" '+(adminBusy?"disabled":""))+'</div></article>').join(""):'<div class="empty">'+tr("No cloud resources added yet.","கிளவுட் வளங்கள் இன்னும் இல்லை.")+'</div>')+'</div></section></div></div>'
 }
 async function handleAuth(form){
  if(!client||authBusy)return;
@@ -243,11 +260,17 @@ async function saveContent(form){
   }else if(kind==="live"){raw={title:val("title"),start:val("start")?val("start")+(val("start").length===16?":00":"")+"+05:30":"",url:val("url")}}
   else{raw={title:val("title"),ta:val("ta"),exam:val("exam"),grade:Number(val("grade")),subject:val("subject")};
     if(kind==="lecture"){const media=C.youtube(val("media"));if(!media)throw Error("Use a valid HTTPS YouTube video or playlist link.");Object.assign(raw,media,{topic:val("topic"),count:Number(val("count"))})}
-    else{raw.url=val("url");raw.storagePath=editRow?.payload?.url===raw.url?editRow?.payload?.storagePath:"";let file=d.get("pdf");
-      if(file&&file.size){if(!d.get("publicPdf"))throw Error("Confirm that this PDF may be public.");if(file.size>10485760||file.type!=="application/pdf"||!String(file.name).toLowerCase().endsWith(".pdf"))throw Error("Choose a PDF up to 10 MB.");
+    else{
+      raw.chapter=val("noteChapter");const chapter=DK_PRACTICE.chapters.find(c=>c.id===raw.chapter);
+      if(chapter){raw.grade=chapter.grade;raw.subject="Physics"}
+      if(!chapter&&raw.subject==="Physics"&&!editRow)throw Error("Select a Physics chapter for this note.");
+      raw.url=val("url");raw.storagePath=editRow?.payload?.url===raw.url?editRow?.payload?.storagePath:"";let file=form.elements.pdf.files[0];
+      if(!file&&!raw.url)throw Error("Choose a PDF file or enter a public HTTPS notes URL.");
+      if(file){if(!d.get("publicPdf"))throw Error("Confirm that this PDF may be public.");if(!file.size||file.size>10485760||!["","application/pdf","application/octet-stream"].includes(file.type.toLowerCase())||!String(file.name).toLowerCase().endsWith(".pdf"))throw Error("Choose a PDF up to 10 MB.");
         // Check file signature; still only share trusted PDFs that you own or may distribute.
         const header=new TextDecoder().decode(await file.slice(0,5).arrayBuffer());if(header!=="%PDF-")throw Error("The selected file is not a valid PDF.");
         if(!C.validateContent(kind,{...raw,url:"https://example.com/placeholder.pdf"}))throw Error("Fill the title, exam, class and subject before uploading.");
+        if(epoch!==token||!isAdmin)throw Error("Your admin session has changed.");
         const path=C.uuid()+".pdf";const {error}=await client.storage.from("dk-notes").upload(path,file,{contentType:"application/pdf",upsert:false});if(error)throw error;newFile=path;raw.storagePath=path;raw.url=client.storage.from("dk-notes").getPublicUrl(path).data.publicUrl;
       }
     }
@@ -255,7 +278,7 @@ async function saveContent(form){
   const payload=C.validateContent(kind,raw);if(!payload)throw Error("Please check all required fields and answers.");if(epoch!==token||!isAdmin)throw Error("Your admin session has changed.");
   let response=editRow?await client.from("dk_content").update({payload,published}).eq("id",id).select("id").single():await client.from("dk_content").insert({id,kind,payload,published}).select("id").single();
   if(response.error)throw response.error;newFile=null;editRow=null;editorKind=kind;adminMessage=published?"Content published.":"Draft saved.";adminError=false;
-  if(epoch===token){await refreshContent();adminBusy=false;await loadAdmin();adminMessage=published?"Content published.":"Draft saved."}
+  if(epoch===token){await refreshContent();adminBusy=false;await loadAdmin(false);adminMessage=published?"Content published.":"Draft saved."}
  }catch(e){
    let cleanup="";
    if(newFile&&client){try{const {error}=await client.storage.from("dk-notes").remove([newFile]);if(error)cleanup=" Uploaded PDF may remain in Storage; remove it manually."}catch{cleanup=" Uploaded PDF may remain in Storage; remove it manually."}}
@@ -287,7 +310,12 @@ app.addEventListener("click",async e=>{
  if(k==="edit"){editRow=adminRows.find(r=>r.id===id)||null;editorKind=editRow?.kind||"lecture";adminMessage="";repaintAdmin();return}
  if(k==="publish"){togglePublication(id);return}
 });
-app.addEventListener("change",e=>{if(routeName()==="admin"&&isAdmin&&e.target.name==="kind"){if(editRow){e.target.value=editRow.kind;return}editorKind=e.target.value;repaintAdmin()}});
+app.addEventListener("change",e=>{
+ if(routeName()!=="admin"||!isAdmin)return;
+ if(e.target.name==="kind"){if(editRow){e.target.value=editRow.kind;return}editorKind=e.target.value;repaintAdmin()}
+ if(e.target.name==="pdf"){const file=e.target.files?.[0],status=document.getElementById("dk-pdf-selection");if(status)status.textContent=file?"Selected: "+file.name+" ("+(file.size/1048576).toFixed(2)+" MB)":"No PDF selected."}
+ if(e.target.name==="noteChapter"){const c=DK_PRACTICE.chapters.find(c=>c.id===e.target.value);if(c){e.target.form.elements.grade.value=String(c.grade);e.target.form.elements.subject.value="Physics"}}
+});
 app.addEventListener("submit",async e=>{
  if(e.target.id==="p4-auth"){e.preventDefault();handleAuth(e.target)}
  if(e.target.id==="p4-content-form"){e.preventDefault();saveContent(e.target)}
