@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DK Lectures – NEET, JEE Main & Advanced</title>
+<meta name="description" content="DK Lectures: video lectures, notes and practice tests for NEET, JEE Main and JEE Advanced.">
+<meta name="theme-color" content="#1550d6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Hind:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#0a1f44;--blue:#1550d6;--blued:#0d3aa3;--sky:#e8f0ff;--line:#c9d8f5;--text:#1d2a44;--mute:#526180;--wa:#1fa855;
+--head:"Bricolage Grotesque","Trebuchet MS",sans-serif;--body:"Hind","Segoe UI",Arial,sans-serif}
+*{box-sizing:border-box;margin:0}
+body{font-family:var(--body);color:var(--text);background:#fbfdff;line-height:1.55;font-size:17px;padding-bottom:84px}
+h1,h2,h3{font-family:var(--head);color:var(--ink);line-height:1.15}
+a{color:var(--blue)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.wrap{max-width:860px;margin:0 auto;padding:0 18px}
+header{background:var(--ink);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 0 12px;position:sticky;top:0;z-index:5}
+header .wrap{display:flex;justify-content:space-between;align-items:center}
+.logo img{border-radius:8px;vertical-align:middle;margin-right:10px}.logo{display:flex;align-items:center;font-family:var(--head);font-weight:800;font-size:1.3rem}.logo b{color:#8fb4ff}
+.btn{display:inline-block;padding:11px 20px;border-radius:6px;border:2px solid var(--blue);background:var(--blue);color:#fff;font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.btn.alt{background:transparent;color:var(--blue)}.btn.wa{background:var(--wa);border-color:var(--wa)}
+.btn.sm{padding:7px 14px;font-size:.92rem}
+main{padding:26px 0}
+h2{font-size:1.8rem;margin-bottom:6px}
+.sub{color:var(--mute);margin-bottom:20px}
+.hero{background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/30px 30px,linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/30px 30px,var(--sky);padding:40px 0;border-bottom:1px solid var(--line);margin-top:-26px;margin-bottom:26px}
+.hero h1{font-size:clamp(2.1rem,8vw,3.4rem);font-weight:800;max-width:13ch;margin-bottom:12px}
+.hero p{max-width:46ch;margin-bottom:20px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.card{background:#fff;border:1px solid var(--line);border-top:5px solid var(--blue);border-radius:4px;padding:18px}
+.card h3{margin-bottom:6px}.card p{color:var(--mute);font-size:.96rem;margin-bottom:12px}
+.item{background:#fff;border:1px solid var(--line);border-left:5px solid var(--blue);border-radius:4px;padding:14px 16px;margin-bottom:10px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.item small{color:var(--mute)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.chip{border:1px solid var(--blue);background:#fff;color:var(--blue);padding:5px 14px;border-radius:99px;font:inherit;font-weight:600;font-size:.93rem;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--blue);color:#fff}
+.vid iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:6px;background:#000}
+.vid h3{font-size:1.05rem;margin:8px 0 14px}
+.meet{display:flex;gap:18px;align-items:center;background:var(--sky);border:1px solid var(--line);border-radius:6px;padding:18px;margin-top:22px}.meet img{width:110px;height:110px;border-radius:50%;object-fit:cover;border:3px solid var(--blue);flex:none}.meet h3{font-size:1.25rem}.meet small{color:var(--mute)}.meet p{margin-top:6px}@media(max-width:520px){.meet{flex-direction:column;text-align:center}}
+.empty{border:2px dashed var(--line);border-radius:6px;padding:22px;color:var(--mute)}
+.q{background:#fff;border:1px solid var(--line);border-radius:4px;padding:20px}
+.q h3{font-size:1.25rem;margin-bottom:14px}
+.opt{display:block;width:100%;text-align:left;font:inherit;padding:12px 14px;margin-bottom:8px;border:1px solid #9db4e6;border-radius:6px;background:#fff;color:var(--text);cursor:pointer}
+.opt.ok{background:#dff5e6;border-color:var(--wa)}.opt.bad{background:#fde3e3;border-color:#d33}
+.bar{height:6px;background:var(--line);border-radius:9px;margin-bottom:16px}.bar i{display:block;height:100%;background:var(--blue);border-radius:9px}
+.score{font-family:var(--head);font-size:3rem;color:var(--blue);font-weight:800}
+form{background:#fff;border:1px solid var(--line);padding:20px;border-radius:4px;display:grid;gap:12px;margin-top:16px}
+label{font-weight:600;font-size:.95rem;display:grid;gap:5px}
+input,select,textarea{font:inherit;padding:10px 12px;border:1px solid #9db4e6;border-radius:5px;background:#fff}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav.tabs a{flex:1;text-align:center;padding:11px 2px 9px;text-decoration:none;color:var(--mute);font-size:.82rem;font-weight:600}
+nav.tabs a span{display:block;font-size:1.25rem}
+nav.tabs a.on{color:var(--blue);box-shadow:inset 0 3px var(--blue)}
+#install{display:none}
+</style>
+</head>
+<body>
+<header><div class="wrap"><span class="logo"><img src="logo.png" alt="" width="40" height="40">DK <b>Lectures</b></span><button class="btn sm alt" id="install" style="color:#fff;border-color:#8fb4ff">Install app</button></div></header>
+<main><div class="wrap" id="app"></div></main>
+<nav class="tabs" aria-label="Main">
+  <a href="#home"><span>🏠</span>Home</a><a href="#lectures"><span>▶️</span>Lectures</a>
+  <a href="#tests"><span>📝</span>Tests</a><a href="#notes"><span>📚</span>Notes</a><a href="#contact"><span>💬</span>Contact</a>
+</nav>
+<script src="data.js"></script>
+<script>
+const $ = s => document.querySelector(s), app = $("#app");
+const wa = t => "https://wa.me/" + DK.whatsapp + "?text=" + encodeURIComponent(t);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let exam = "All", quiz = null;
+
+function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
+
+function chips(list, cur, fn) {
+  return '<div class="chips">' + list.map(x => `<button class="chip" aria-pressed="${x === cur}" data-f="${fn}" data-v="${x}">${x}</button>`).join("") + "</div>";
+}
+
+const views = {
+  home() {
+    return `<div class="hero"><div class="wrap"><h1>Understand the concept. Then crack the exam.</h1>
+      <p>Video lectures, notes and practice tests for NEET, JEE Main and JEE Advanced.</p>
+      <div class="row"><a class="btn" href="#lectures">Watch lectures</a><a class="btn alt" href="#tests">Practice test</a></div></div></div>
+      <div class="grid">
+      ${[["NEET","Physics, Chemistry and Biology for medical entrance."],["JEE Main","Physics, Chemistry and Maths for NITs and IIITs."],["JEE Advanced","Deeper problems for IIT-level thinking."]]
+        .map(c => `<div class="card"><h3>${c[0]}</h3><p>${c[1]}</p><a class="btn sm" href="${wa("Hi DK Lectures, I want details about " + c[0])}" target="_blank" rel="noopener">Ask about ${c[0]}</a></div>`).join("")}
+      </div>
+      <div class="meet"><img src="dk.jpg" alt="${esc(DK.about.name)}, teacher at DK Lectures" width="110" height="110"><div><h3>Meet ${esc(DK.about.name)}</h3><small>${esc(DK.about.role)}</small><p>${esc(DK.about.text)}</p></div></div>
+      <p class="sub" style="margin-top:22px">Subscribe for new lectures: <a href="${DK.youtube}" target="_blank" rel="noopener">@dklectures7 on YouTube</a></p>`;
+  },
+  lectures() {
+    const L = DK.lectures.filter(v => exam === "All" || v.exam === exam);
+    return `<h2>Lectures</h2><p class="sub">Free video lessons from DK Lectures.</p>` + chips(["All","NEET","JEE"], exam, "exam") +
+      (L.length ? L.map(v => `<div class="vid"><iframe src="https://www.youtube.com/embed/${esc(v.id)}" title="${esc(v.title)}" loading="lazy" allowfullscreen></iframe><h3>${esc(v.title)} <small style="color:var(--mute);font-family:var(--body);font-weight:400">${esc(v.subject)}</small></h3></div>`).join("")
+        : `<div class="empty">Lectures are on our YouTube channel.<br><br><a class="btn" href="${DK.youtube}" target="_blank" rel="noopener">Open YouTube channel</a></div>`);
+  },
+  notes() {
+    const N = DK.notes.filter(v => exam === "All" || v.exam === exam);
+    return `<h2>Notes</h2><p class="sub">Revision notes and previous year questions.</p>` + chips(["All","NEET","JEE"], exam, "exam") +
+      (N.length ? N.map(n => `<div class="item"><div><strong>${esc(n.title)}</strong><br><small>${esc(n.exam)} · ${esc(n.subject)}</small></div><a class="btn sm" href="${esc(n.url)}" target="_blank" rel="noopener">Open</a></div>`).join("")
+        : `<div class="empty">Notes are shared on WhatsApp.<br><br><a class="btn wa" href="${wa("Please share notes and PYQs.")}" target="_blank" rel="noopener">Request notes</a></div>`);
+  },
+  tests() {
+    if (quiz && quiz.i >= quiz.qs.length) {
+      const best = store("best") || {}; best[quiz.s] = Math.max(best[quiz.s] || 0, quiz.score); store("best", best);
+      return `<div class="q"><h2>${quiz.s} test done</h2><div class="score">${quiz.score}/${quiz.qs.length}</div>
+        <p class="sub">Best score: ${best[quiz.s]}/${quiz.qs.length}</p>
+        <div class="row"><button class="btn" data-s="${quiz.s}">Try again</button><button class="btn alt" id="back">All subjects</button></div></div>`;
+    }
+    if (quiz) {
+      const q = quiz.qs[quiz.i];
+      return `<div class="q"><div class="bar"><i style="width:${quiz.i / quiz.qs.length * 100}%"></i></div>
+        <p class="sub">${quiz.s} · Question ${quiz.i + 1} of ${quiz.qs.length}</p><h3>${esc(q.q)}</h3>
+        ${q.o.map((o, k) => `<button class="opt" data-a="${k}">${esc(o)}</button>`).join("")}</div>`;
+    }
+    const best = store("best") || {};
+    return `<h2>Practice tests</h2><p class="sub">Pick a subject. Your best score is saved on this device.</p>` +
+      Object.keys(DK.tests).map(s => `<div class="item"><div><strong>${s}</strong><br><small>${DK.tests[s].length} questions${best[s] != null ? " · Best " + best[s] + "/" + DK.tests[s].length : ""}</small></div><button class="btn sm" data-s="${s}">Start</button></div>`).join("");
+  },
+  contact() {
+    return `<h2>Contact</h2><p class="sub">Message us on WhatsApp: <a href="${wa("Hi DK Lectures")}" target="_blank" rel="noopener">+91 96007 44408</a></p>
+      <form id="enq"><label>Your name<input id="n" required autocomplete="name"></label>
+      <label>Exam<select id="c"><option>NEET</option><option>JEE Main</option><option>JEE Advanced</option></select></label>
+      <label>Message<textarea id="m" rows="3" placeholder="Class, subject or any question"></textarea></label>
+      <button class="btn wa" type="submit">Send on WhatsApp</button></form>`;
+  }
+};
+
+function route() {
+  const h = (location.hash || "#home").slice(1);
+  const v = views[h] ? h : "home";
+  if (v !== "tests") quiz = null;
+  app.innerHTML = views[v]();
+  document.querySelectorAll("nav.tabs a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + v));
+  window.scrollTo(0, 0);
+}
+const rerender = () => { app.innerHTML = views[(location.hash || "#home").slice(1)] ? views[(location.hash || "#home").slice(1)]() : views.home(); };
+
+app.addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.f) { exam = t.dataset.v; rerender(); }
+  else if (t.dataset.s) { quiz = { s: t.dataset.s, qs: DK.tests[t.dataset.s], i: 0, score: 0 }; rerender(); }
+  else if (t.id === "back") { quiz = null; rerender(); }
+  else if (t.dataset.a != null && !quiz.locked) {
+    quiz.locked = true; const q = quiz.qs[quiz.i], k = +t.dataset.a;
+    document.querySelectorAll(".opt").forEach((b, j) => { if (j === q.a) b.classList.add("ok"); else if (j === k) b.classList.add("bad"); });
+    if (k === q.a) quiz.score++;
+    setTimeout(() => { quiz.i++; quiz.locked = false; rerender(); }, 900);
+  }
+});
+app.addEventListener("submit", e => {
+  e.preventDefault();
+  window.open(wa("Hi DK Lectures, I'm " + $("#n").value + ". I'm interested in " + $("#c").value + ". " + $("#m").value), "_blank");
+});
+
+window.addEventListener("hashchange", route); route();
+
+let ev; const ib = $("#install");
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); ev = e; ib.style.display = "inline-block"; });
+ib.addEventListener("click", () => { if (ev) { ev.prompt(); ev = null; ib.style.display = "none"; } });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
