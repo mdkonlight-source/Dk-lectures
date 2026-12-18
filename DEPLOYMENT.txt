@@ -1,0 +1,14 @@
+DK LECTURES | PHASE 2
+This release was built from the public main branch (commit 969fdcb420b26c2e00442eb505ed0b2dcdbd5cb6).
+
+Android deployment:
+1. Extract the zip in your Files app.
+2. Sign in to GitHub in Chrome, open https://github.com/mdkonlight-source/Dk-lectures and use Desktop site if necessary.
+3. From the repository root, choose Add file > Upload files. Select index.html, data.js, manifest.webmanifest and sw.js together. Do not upload this text file, the ZIP, or a containing folder. Existing names are intentional.
+4. Commit the four files to main with message "Phase 2 EdTech upgrade".
+5. Wait for the existing GitHub Pages deployment to complete. Open https://mdkonlight-source.github.io/Dk-lectures/ and reload (sw.js updates the old PWA cache).
+6. Verify lectures, notes, tests, live page, Tamil button and mobile navigation. Roll back via the previous commit if necessary.
+
+Content maintenance: in data.js, add lectures with the video id or playlist id and correct exam, grade and subject metadata. Counts currently reflect the channel's playlist listings on 18 Dec 2026; playlists can overlap. Update DK.live when a session is confirmed using {title:"...", start:"YYYY-MM-DDTHH:MM:00+05:30", url:"https://www.youtube.com/..."}; leave null when no session is confirmed. Existing notes array can hold PDF links. Bilingual formula notes are in index.html. Existing practice questions are in English. A shared concept playlist may appear for more than one exam. No accounts, backend, payments, paid hosting or scheduled live event were added. The website links to YouTube and WhatsApp; actual streaming availability depends on YouTube.
+
+Testing: JavaScript syntax, HTML parsing, data preservation, and application logic checks passed. Full browser visual and actual playback testing were not completed because local Chromium was unavailable. GitHub was not signed in; deployment has not happened.
