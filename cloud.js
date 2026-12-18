@@ -1,0 +1,277 @@
+/* DK Lectures Phase 4 | Supabase Auth + owner-only progress + admin content publishing. */
+(function(){
+"use strict";
+const C=globalThis.DKCloudCore, P=globalThis.DKPracticeBridge, cfg=globalThis.DK_CLOUD_CONFIG||{};
+const E=esc, tr=(en,ta)=>t(en,ta);
+const baseline={lectures:[...DK.lectures],notes:[...DK.notes],live:DK.live};
+const URL_BASE=location.origin+location.pathname.replace(/index\.html$/,"");
+const enabled=!!(C&&C.configured(cfg)&&globalThis.supabase?.createClient);
+let client=null,user=null,isAdmin=false,initializing=enabled,recovery=false,authMode="signin",authBusy=false,authMessage="",authError=false;
+let events=[],pending=[],syncState="guest",syncBusy=false,syncAgain=false,syncJob=null,syncTimer=null,storageFailed=false,epoch=0;
+let contentRows=[],contentState=enabled?"loading":"guest",adminRows=[],adminStats=null,adminBusy=false,adminMessage="",adminError=false,editRow=null,editorKind="lecture",adminLoaded=false;
+let importDone=false,importKey="";
+const cloudPrefix="dk4:"+String(cfg.projectUrl||"local").replace(/[^a-z0-9-]/gi,"_")+":";
+function get(k,f){try{let v=localStorage.getItem(k);return v?JSON.parse(v):f}catch{storageFailed=true;return f}}
+function put(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{storageFailed=true;return false}}
+const cacheKey=id=>cloudPrefix+"study:"+id;
+const contentKey=cloudPrefix+"public-content";
+const msg=e=>C.clean(e?.message||"Request failed. Please try again.",250);
+const userId=()=>user?.id||null;
+function repaintAccount(){if(routeName()==="account")paint();updateAccountLink()}
+function repaintAdmin(){if(routeName()==="admin")paint()}
+function updateAccountLink(){const a=document.getElementById("dk-account-link");if(a){a.textContent=user?tr("My account","என் கணக்கு"):tr("Sign in","உள்நுழை");a.setAttribute("aria-current",routeName()==="account"?"page":"false")}}
+function updateStudyLabel(){const el=document.getElementById("p4-study-status");if(!el)return;if(user){el.textContent=tr("Signed in · "+syncText(),"உள்நுழைந்தது · "+syncText());const a=document.createElement("a");a.href="#account";a.textContent=tr("My account","என் கணக்கு");el.append(" · ",a)}}
+function syncText(){if(!user)return tr("Guest mode","விருந்தினர் முறை");if(storageFailed&&pending.length)return tr("Storage unavailable · keep this tab open","சேமிப்பு இல்லை · இப்பக்கத்தை மூடாதீர்கள்");if(syncState==="syncing")return tr("Syncing…","ஒத்திசைக்கிறது…");if(pending.length)return pending.length+" "+tr("pending","நிலுவையில்");if(syncState==="error")return tr("Offline or unavailable","இணைப்பு இல்லை");if(syncState==="synced")return tr("Synced","ஒத்திசைக்கப்பட்டது");return tr("Waiting to sync","ஒத்திசைவு காத்திருக்கிறது")}
+function persist(){
+ if(!user)return;
+ // Only this signed-in account's event cache and outbox are stored under its UID.
+ put(cacheKey(user.id),{events,pending});
+}
+function setSync(s){syncState=s;updateStudyLabel();if(routeName()==="account"&&user)repaintAccount()}
+function applyStudy(){if(user)P.applyState(C.reduceEvents(C.mergeEvents(events,pending)))}
+function scheduleSync(delay=500){if(!client||!user)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>sync().catch(()=>{}),delay)}
+function record(kind,payload){
+ if(!user||!client)return false;
+ try{if(kind==="mock"&&new TextEncoder().encode(JSON.stringify(payload)).length>180000){payload={...payload,rows:payload.rows.map(r=>({...r,question:r.question?{...r.question,q:r.question.q.slice(0,500),solution:r.question.solution.slice(0,1000)}:undefined}))}}const e=C.event(kind,payload);events=C.mergeEvents(events,[e]);pending=C.mergeEvents(pending,[e]);persist();setSync("waiting");scheduleSync();return true}
+ catch(e){storageFailed=true;setSync("error");return false}
+}
+async function fetchEvents(id){
+ let out=[],cursor=0;
+ // Append-only event stream. Pull all pages for correctness (including late concurrent inserts).
+ for(let page=0;page<200;page++){
+  const {data,error}=await client.from("dk_study_events").select("event_id,kind,occurred_at,payload,seq").eq("user_id",id).gt("seq",cursor).order("seq",{ascending:true}).limit(500);
+  if(error)throw error;
+  if(!data?.length)return out;
+  out.push(...data);cursor=Number(data.at(-1).seq);
+  if(data.length<500)return out;
+ }
+ throw Error("Progress history exceeds the current sync window. Contact DK Lectures.");
+}
+function sync(){
+ if(!client||!user)return Promise.resolve(false);
+ if(syncBusy){syncAgain=true;return syncJob||Promise.resolve(false)}
+ const id=user.id,token=epoch;
+ const current=()=>epoch===token&&user?.id===id;
+ syncBusy=true;setSync("syncing");
+ syncJob=(async()=>{
+  try{
+   const send=[...pending];
+   for(let i=0;i<send.length;i+=30){
+    const batch=send.slice(i,i+30).map(e=>({user_id:id,event_id:e.event_id,kind:e.kind,occurred_at:e.occurred_at,payload:e.payload}));
+    const {error}=await client.from("dk_study_events").upsert(batch,{onConflict:"user_id,event_id",ignoreDuplicates:true});
+    if(error)throw error;
+    if(!current())return false;
+    const done=new Set(batch.map(e=>e.event_id));pending=pending.filter(e=>!done.has(e.event_id));persist();
+   }
+   const remote=await fetchEvents(id);if(!current())return false;
+   // Full server view plus queued offline events; duplicate UUIDs never double-count.
+   events=C.mergeEvents(remote,pending);importDone=importDone||events.some(e=>e.kind==="guest_import"&&e.payload?.deviceId===get(cloudPrefix+"device",null));persist();applyStudy();setSync("synced");return true
+  }catch(e){if(current()){persist();setSync("error")}return false}
+  finally{if(current()){syncBusy=false;syncJob=null;if(syncAgain||pending.length&&syncState!=="error"){syncAgain=false;scheduleSync(800)}}}
+ })();
+ return syncJob
+}
+function resetAdmin(){isAdmin=false;adminRows=[];adminStats=null;adminLoaded=false;adminBusy=false;adminMessage="";editRow=null;editorKind="lecture"}
+async function handleSession(session,event){
+ const next=session?.user||null,old=user?.id;
+ if(event==="PASSWORD_RECOVERY")recovery=true;
+ if(!next&&recovery)recovery=false;
+ if(next?.id!==old){
+   clearTimeout(syncTimer);epoch++;syncBusy=false;syncJob=null;syncAgain=false;resetAdmin();user=next;events=[];pending=[];syncState=next?"waiting":"guest";
+   if(next){
+    const cached=get(cacheKey(next.id),{})||{};events=C.mergeEvents(cached.events,cached.pending);pending=C.mergeEvents(cached.pending);
+    importKey=cloudPrefix+"guest-import:"+next.id;importDone=!!get(importKey,false)||events.some(e=>e.kind==="guest_import"&&e.payload?.deviceId===get(cloudPrefix+"device",null));
+    P.setAccount(next.id,C.reduceEvents(events));scheduleSync(50);
+   }else{P.setAccount(null);importDone=false;importKey=""}
+ }
+ initializing=false;
+ if(recovery&&next){location.hash="#account";authMode="password"}
+ repaintAccount();
+ if(next){
+  const token=epoch;
+  try{const {data,error}=await client.rpc("dk_is_admin");if(token!==epoch)return;isAdmin=!error&&data===true;if(routeName()==="admin"&&isAdmin&&!adminLoaded)loadAdmin();repaintAccount();repaintAdmin()}catch{if(token===epoch){isAdmin=false;repaintAdmin()}}
+ }else repaintAdmin()
+}
+async function allContent(publishedOnly){
+ let out=[];
+ for(let start=0;start<100000;start+=200){
+   let q=client.from("dk_content").select("id,kind,payload,published,updated_at").order("id",{ascending:true}).range(start,start+199);
+   if(publishedOnly)q=q.eq("published",true);
+   const {data,error}=await q;if(error)throw error;
+   out.push(...(data||[]));if(!data||data.length<200)break
+ }
+ return C.normalizeRows(out)
+}
+function applyContent(rows){
+ const next=C.normalizeRows(rows).filter(r=>r.published);if(JSON.stringify(next)===JSON.stringify(contentRows))return;contentRows=next;
+ DK.lectures=[...baseline.lectures,...contentRows.filter(r=>r.kind==="lecture").map(r=>r.payload)];
+ DK.notes=[...baseline.notes,...contentRows.filter(r=>r.kind==="note").map(r=>r.payload)];
+ let lives=contentRows.filter(r=>r.kind==="live").sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
+ DK.live=lives[0]?.payload||baseline.live;
+ P.setQuestions(contentRows);
+ if(["home","lectures","notes","live"].includes(routeName()))paint()
+}
+async function refreshContent(){
+ if(!client)return false;
+ try{let rows=await allContent(true);contentState="ready";put(contentKey,rows);applyContent(rows);return true}
+ catch{contentState="offline";return false}
+}
+async function loadAdmin(){
+ if(!client||!user||!isAdmin||adminBusy)return;
+ const id=user.id,token=epoch;adminBusy=true;adminMessage="";repaintAdmin();
+ try{
+   const [rows,summary]=await Promise.all([allContent(false),client.rpc("dk_admin_summary")]);if(summary.error)throw summary.error;
+   if(epoch!==token||user?.id!==id)return;
+   adminRows=rows;adminStats=summary.data;adminLoaded=true
+ }catch(e){if(epoch===token){adminError=true;adminMessage=msg(e)}}
+ finally{if(epoch===token){adminBusy=false;repaintAdmin()}}
+}
+function importGuest(){
+ if(!user||importDone)return;
+ let g=P.guestState(),device=get(cloudPrefix+"device",null);if(!device){device=C.uuid();put(cloudPrefix+"device",device)}
+ // No automatic import. The student explicitly chooses to copy device guest history.
+ let payload={attempts:g.attempts||{},bookmarks:g.bookmarks||[],history:(g.history||[]).slice(0,100),deviceId:device};
+ if(new TextEncoder().encode(JSON.stringify(payload)).length>190000){
+   // Keep history summary and answer rows; old guest history is never erased.
+   payload.history=payload.history.map(r=>({...r,rows:(r.rows||[]).map(({id,value,status})=>({id,value,status}))})).slice(0,100)
+ }
+ if(new TextEncoder().encode(JSON.stringify(payload)).length>190000){authMessage=tr("Guest history is too large for one import; it is still safe on this device.","விருந்தினர் வரலாறு மிகப் பெரியது; இந்தச் சாதனத்தில் பாதுகாக்கப்பட்டுள்ளது.");authError=true;repaintAccount();return}
+ if(record("guest_import",payload)){importDone=true;put(importKey,true);applyStudy();authMessage=tr("Guest history copied to your account. It remains available in guest mode.","விருந்தினர் வரலாறு கணக்கில் நகலெடுக்கப்பட்டது.");authError=false;repaintAccount()}
+}
+const btn=(k,label,cls="btn",extra="")=>'<button type="button" class="'+cls+'" data-p4="'+k+'" '+extra+'>'+label+'</button>';
+const opt=(v,label,cur)=>'<option value="'+E(v)+'" '+(String(v)===String(cur)?"selected":"")+'>'+E(label)+'</option>';
+const input=(name,label,v="",type="text",extra="")=>'<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+E(v)+'" '+extra+'></label>';
+const area=(name,label,v="",extra="")=>'<label>'+label+'<textarea name="'+name+'" rows="3" '+extra+'>'+E(v)+'</textarea></label>';
+const select=(name,label,list,cur)=>'<label>'+label+'<select name="'+name+'">'+list.map(x=>Array.isArray(x)?opt(x[0],x[1],cur):opt(x,x,cur)).join("")+'</select></label>';
+const feedback=(message,error)=>message?'<div class="p4-feedback '+(error?"error":"ok")+'" role="status">'+E(message)+'</div>':'';
+function accountHeading(){return '<div class="p4-hero"><div><span class="p3-kicker">DK LECTURES</span><h1>'+tr("Your learning account","உங்கள் கற்றல் கணக்கு")+'</h1><p>'+tr("Keep your progress with you, while guest learning stays free.","உங்கள் முன்னேற்றத்தைப் பாதுகாத்து தொடர்ந்து கற்றுக்கொள்ளுங்கள்.")+'</p></div><span class="p4-account-icon" aria-hidden="true">DK</span></div>'}
+function accountView(){
+ let html='<div class="p4-shell">'+accountHeading();
+ if(!enabled)return html+'<div class="p4-panel"><h2>'+tr("Guest learning is available","விருந்தினர் கற்றல் கிடைக்கிறது")+'</h2><p class="sub">'+tr("Cloud accounts are not connected yet. Your lectures, notes, practice questions and tests still work. The website owner must configure the Supabase project first.","கிளவுட் கணக்குகள் இன்னும் இணைக்கப்படவில்லை. பாடங்கள், குறிப்புகள் மற்றும் பயிற்சிகள் இயங்கும்.")+'</p><a href="#tests" class="btn">'+tr("Continue studying","பயிற்சியைத் தொடர்")+'</a></div></div>';
+ if(initializing)return html+'<div class="p4-panel"><p role="status">'+tr("Checking your session…","கணக்கைச் சரிபார்க்கிறது…")+'</p></div></div>';
+ if(recovery&&user)return html+'<form class="p4-panel p4-form" id="p4-password"><h2>'+tr("Set a new password","புதிய கடவுச்சொல்")+'</h2>'+feedback(authMessage,authError)+input("password",tr("New password","புதிய கடவுச்சொல்"),"","password",'required minlength="8" autocomplete="new-password"')+'<button class="btn" type="submit" '+(authBusy?"disabled":"")+'>'+tr("Update password","கடவுச்சொல்லைப் புதுப்பி")+'</button></form></div>';
+ if(user){
+  let s=C.reduceEvents(C.mergeEvents(events,pending));let n=Object.keys(s.attempts).length,guest=P.guestState(),hasGuest=Object.keys(guest.attempts||{}).length||(guest.bookmarks||[]).length||(guest.history||[]).length;
+  return html+'<div class="p4-split"><section class="p4-panel"><div class="p4-title-row"><div><h2>'+tr("Signed in","உள்நுழைந்தது")+'</h2><p class="sub p4-email">'+E(user.email||tr("Student account","மாணவர் கணக்கு"))+'</p></div><span class="p4-tag">'+(isAdmin?tr("Administrator","நிர்வாகி"):tr("Student","மாணவர்"))+'</span></div>'+feedback(authMessage,authError)+'<div class="p4-sync"><strong>'+syncText()+'</strong><p>'+tr("Completed attempts, saved questions and mock results sync to this account. A running mock stays on this browser.","முடிந்த பயிற்சிகள், சேமித்த வினாக்கள் மற்றும் மாதிரி தேர்வு முடிவுகள் ஒத்திசையும்.")+'</p></div><div class="row">'+btn("sync",tr("Sync now","இப்போது ஒத்திசை"),"btn alt",syncBusy?"disabled":"")+'<a class="btn" href="#tests">'+tr("Go to practice","பயிற்சி")+'</a>'+btn("logout",tr("Sign out","வெளியேறு"),"btn alt")+(pending.length?btn("offlineLogout",tr("Sign out offline","இணைப்பின்றி வெளியேறு"),"btn alt sm"):"")+'</div></section><section class="p4-panel"><h2>'+tr("Learning records","கற்றல் பதிவுகள்")+'</h2><div class="p4-metrics"><div><strong>'+n+'</strong><span>'+tr("Topics/questions attempted","முயன்ற வினாக்கள்")+'</span></div><div><strong>'+s.bookmarks.length+'</strong><span>'+tr("Saved","சேமிப்பு")+'</span></div><div><strong>'+s.history.length+'</strong><span>'+tr("Recent mocks","மாதிரி தேர்வுகள்")+'</span></div></div>'+(hasGuest&&!importDone?'<div class="p4-import"><p>'+tr("Guest records were found on this device. Copy them only if they are yours.","இந்தச் சாதனத்தில் விருந்தினர் பதிவுகள் உள்ளன. அவை உங்களுடையதாக இருந்தால் மட்டும் நகலெடுக்கவும்.")+'</p>'+btn("import",tr("Copy my guest progress","என் விருந்தினர் முன்னேற்றத்தை நகலெடு"),"btn alt sm")+'</div>':'')+(isAdmin?'<a class="btn" href="#admin">'+tr("Open admin dashboard","நிர்வாக பலகை")+' →</a>':'')+'</section></div><section class="p4-panel p4-privacy"><h3>'+tr("Privacy & device storage","தனியுரிமை மற்றும் சாதனச் சேமிப்பு")+'</h3><p>'+tr("Your email is used for authentication. Learning records are tied to your account. This browser stores a session and a device cache; sign out on shared devices. Admin summary metrics do not expose individual account emails. For access or deletion requests, contact DK Lectures.","கணக்கு உள்நுழைவுக்கு மின்னஞ்சல் பயன்படுத்தப்படுகிறது. பகிரப்பட்ட சாதனங்களில் வெளியேறுங்கள். தரவு தொடர்பான கோரிக்கைகளுக்கு DK Lectures-ஐ அணுகவும்.")+'</p><a href="#contact">'+tr("Contact DK Lectures","DK Lectures தொடர்பு")+'</a></section></div>'
+ }
+ let sign=authMode==="signin",register=authMode==="signup",reset=authMode==="reset";
+ let canReg=cfg.emailSignupEnabled===true;
+ return html+'<div class="p4-auth-layout"><form class="p4-panel p4-form" id="p4-auth"><h2>'+(register?tr("Create an account","கணக்கை உருவாக்கு"):reset?tr("Reset password","கடவுச்சொல்லை மீட்டமை"):tr("Student sign in","மாணவர் உள்நுழைவு"))+'</h2>'+feedback(authMessage,authError)+(register&&!canReg?'<p class="sub">'+tr("New email registration is not open yet. Use guest learning or an existing account.","புதிய மின்னஞ்சல் பதிவு இன்னும் திறக்கப்படவில்லை.")+'</p>':input("email",tr("Email address","மின்னஞ்சல் முகவரி"),"","email",'required autocomplete="email"')+(reset?"":input("password",tr("Password","கடவுச்சொல்"),"","password",'required '+(register?'minlength="8" autocomplete="new-password"':'autocomplete="current-password"')))+(register?'<label class="p4-check"><input name="consent" type="checkbox" required> '+tr("I am allowed to create this account. If I am under 18, I have parent/guardian permission.","இந்தக் கணக்கை உருவாக்க அனுமதி உள்ளது. 18 வயதுக்குக் குறைவானால் பெற்றோர் அனுமதி உள்ளது.")+'</label>':'')+'<button type="submit" class="btn" '+(authBusy?"disabled":"")+'>'+(register?tr("Create account","கணக்கை உருவாக்கு"):reset?tr("Send reset link","மீட்டமைப்பு இணைப்பு அனுப்பு"):tr("Sign in","உள்நுழை"))+'</button>')+(sign&&cfg.googleLoginEnabled?btn("google",tr("Continue with Google","Google மூலம் தொடர்க"),"btn alt"):'')+'<div class="p4-auth-links">'+(sign?btn("signup",tr("Create account","கணக்கை உருவாக்கு"),"p4-text-button")+btn("reset",tr("Forgot password?","கடவுச்சொல் மறந்துவிட்டதா?"),"p4-text-button"):btn("signin",tr("Back to sign in","உள்நுழைவுக்குத் திரும்பு"),"p4-text-button"))+'</div><a href="#tests" class="p4-guest-link">'+tr("Continue as guest →","விருந்தினராகத் தொடர்க →")+'</a></form><section class="p4-panel p4-benefits"><h2>'+tr("Learn on your own schedule","உங்கள் வேகத்தில் கற்றுக்கொள்ளுங்கள்")+'</h2><p>'+tr("Your completed practice and saved questions follow your account. You can still learn without registering.","உங்கள் பயிற்சி முன்னேற்றத்தை கணக்கில் சேமிக்கலாம். பதிவு செய்யாமலும் கற்கலாம்.")+'</p><ul><li>'+tr("Chapter-wise practice bank","பாடவாரி பயிற்சி")+'</li><li>'+tr("Timed mock tests and solutions","நேரமிட்ட மாதிரி தேர்வுகள்")+'</li><li>'+tr("Cross-device saved progress","சாதனங்களுக்கு இடையிலான முன்னேற்றம்")+'</li></ul><p class="p4-small">'+tr("Use a parent/guardian's email with their permission if appropriate. We do not ask for your age, address or school.","தேவைப்பட்டால் பெற்றோர்களின் அனுமதியுடன் அவர்கள் மின்னஞ்சலைப் பயன்படுத்துங்கள்.")+'</p></section></div></div>'
+}
+function adminLabel(kind){return {lecture:"Lectures",note:"Notes / PDFs",question:"Questions",live:"Live classes"}[kind]||kind}
+function rowTitle(r){return r.kind==="question"?r.payload.q:r.payload.title}
+function editor(){
+ const row=editRow,kind=row?.kind||editorKind,p=row?.payload||{};let h='<form class="p4-panel p4-form" id="p4-content-form"><div class="p4-title-row"><h2>'+tr(row?"Edit cloud content":"Add content",row?"உள்ளடக்கத்தைத் திருத்து":"உள்ளடக்கம் சேர்க்க")+'</h2>'+(row?btn("newItem",tr("New item","புதியது"),"btn alt sm"):"")+'</div>';
+ h+=select("kind",tr("Content type","உள்ளடக்க வகை"),Object.keys({lecture:1,note:1,question:1,live:1}).map(k=>[k,adminLabel(k)]),kind);
+ if(kind==="question"){
+  h+=select("chapter","Physics topic",DK_PRACTICE.groups.map(g=>[g.id,g.name]),p.chapter||"c0")+select("type","Answer type",[["mcq","Single correct"],["numeric","Numerical"],["multi","Multiple correct"]],p.type||"mcq")+select("level","Difficulty",["Foundation","Standard","Advanced"],p.level||"Standard")+area("question","Question",p.q||"",'required maxlength="2000"');
+  for(let i=0;i<4;i++)h+=input("option"+i,"Option "+"ABCD"[i]+" (leave blank for numerical)",p.options?.[i]||"","text",'maxlength="500"');
+  let ans=p.type==="numeric"?p.answer:p.type==="multi"?(p.answer||[]).map(i=>"ABCD"[i]).join(","):Number.isInteger(p.answer)?"ABCD"[p.answer]:"";
+  h+=input("answer","Correct answer: A / B / C / D, A,C for multiple, or a number",ans??"","text","required")+area("solution","Worked explanation",p.solution||"",'required maxlength="4000"');
+ }else if(kind==="live"){
+  let dt=p.start?new Date(new Date(p.start).getTime()+19800000).toISOString().slice(0,16):"";
+  h+=input("title","Class title",p.title||"","text",'required maxlength="180"')+input("start","Class start (IST)",dt,"datetime-local","required")+input("url","HTTPS live stream URL",p.url||"","url","required");
+ }else{
+  h+=input("title","English title",p.title||"","text",'required maxlength="180"')+input("ta","Tamil title (optional)",p.ta||"","text",'maxlength="180"')+select("exam","Exam",["NEET, JEE","NEET","JEE","JEE Main","JEE Advanced"],p.exam||"NEET, JEE")+select("grade","Class",[[0,"All classes"],[11,"Class 11"],[12,"Class 12"]],p.grade??11)+select("subject","Subject",["Physics","Mathematics","Chemistry","Biology"],p.subject||"Physics");
+  if(kind==="lecture")h+=input("media","YouTube video or playlist URL",p.playlist?"https://www.youtube.com/playlist?list="+p.playlist:p.id?"https://www.youtube.com/watch?v="+p.id:"","url","required")+input("topic","Chapter / topic",p.topic||"","text",'required maxlength="100"')+input("count","Videos in playlist",p.count||1,"number",'required min="1" max="1000" step="1"');
+  else h+=input("url","Public HTTPS PDF / notes URL (or upload below)",p.url||"","url")+'<label>Upload PDF (max 10 MB)<input type="file" name="pdf" accept="application/pdf,.pdf"></label><label class="p4-check"><input type="checkbox" name="publicPdf"> I understand uploaded PDFs are public even when a content entry is a draft.</label><p class="p4-small">Use material you have permission to share. Never upload student records. Unpublishing a note does not delete its public file.</p>';
+ }
+ return h+'<label class="p4-check"><input name="published" type="checkbox" '+(p&&row?.published?"checked":"")+'> '+tr("Publish for all learners","அனைவருக்கும் வெளியிடு")+'</label><button type="submit" class="btn" '+(adminBusy?"disabled":"")+'>'+tr(row?"Save changes":"Save item",row?"மாற்றங்களைச் சேமி":"சேமி")+'</button></form>'
+}
+function adminView(){
+ if(!enabled||!user||!isAdmin)return '<div class="p4-panel"><h1>'+tr("Admin dashboard","நிர்வாக பலகை")+'</h1><p class="sub">'+tr(initializing?"Checking access…":"Admin access is required. The project owner must grant the verified account database permissions.",initializing?"அணுகலைச் சரிபார்க்கிறது…":"நிர்வாக அனுமதி தேவை.")+'</p><a href="#account" class="btn">'+tr("Back to account","கணக்கிற்குத் திரும்பு")+'</a></div>';
+ const stats=adminStats||{};return '<div class="p4-shell"><div class="p4-hero"><div><span class="p3-kicker">DK LECTURES · ADMIN</span><h1>'+tr("Content studio","உள்ளடக்க நிர்வாகம்")+'</h1><p>'+tr("Publish new learning resources without changing code.","குறியீட்டை மாற்றாமல் புதிய பாடங்களை வெளியிடுங்கள்.")+'</p></div><a class="btn ghost" href="#account">'+tr("Account","கணக்கு")+'</a></div>'+feedback(adminMessage,adminError)+'<div class="p4-metrics p4-admin-metrics">'+[["registered_accounts","Accounts"],["active_learners","Active learners"],["published_items","Published items"],["mock_events","Mock submissions"]].map(([key,label])=>'<div><strong>'+E(stats[key]??"—")+'</strong><span>'+label+'</span></div>').join("")+'</div><div class="p4-admin-grid">'+editor()+'<section class="p4-panel"><div class="p4-title-row"><h2>'+tr("Cloud content","கிளவுட் உள்ளடக்கம்")+'</h2>'+btn("refreshAdmin",tr("Refresh","புதுப்பி"),"btn alt sm",adminBusy?"disabled":"")+'</div><p class="p4-small">'+tr("Built-in Phase 3 content remains on the site. Manage additional cloud items here. Drafts are not listed for students; public PDFs remain accessible by URL.","Phase 3 உள்ளடக்கம் தொடர்ந்து கிடைக்கும். இங்கே புதிய கிளவுட் உள்ளடக்கத்தை நிர்வகிக்கலாம்.")+'</p>'+(adminBusy?'<p class="p4-small">Loading / saving…</p>':'')+'<div class="p4-library">'+(adminRows.length?adminRows.map(r=>'<article class="p4-resource"><div class="p4-title-row"><span class="p4-tag">'+E(adminLabel(r.kind))+'</span><span class="p4-state '+(r.published?"published":"draft")+'">'+(r.published?"Published":"Draft")+'</span></div><h3>'+E(rowTitle(r))+'</h3><div class="row">'+btn("edit",tr("Edit","திருத்து"),"btn alt sm",'data-id="'+E(r.id)+'"')+btn("publish",r.published?tr("Unpublish","வெளியீட்டை நீக்கு"):tr("Publish","வெளியிடு"),"btn sm",'data-id="'+E(r.id)+'" '+(adminBusy?"disabled":""))+'</div></article>').join(""):'<div class="empty">'+tr("No cloud resources added yet.","கிளவுட் வளங்கள் இன்னும் இல்லை.")+'</div>')+'</div></section></div></div>'
+}
+async function handleAuth(form){
+ if(!client||authBusy)return;
+ const d=new FormData(form),email=String(d.get("email")||"").trim(),password=String(d.get("password")||"");authBusy=true;authMessage="";authError=false;
+ const mode=authMode;
+ // Keep entered values while the request runs; never store password in app storage.
+ const submit=form.querySelector('button[type="submit"]');if(submit)submit.disabled=true;
+ try{
+  let result;
+  if(mode==="signup"){if(!cfg.emailSignupEnabled)throw Error("Registration is not enabled by the owner.");if(!d.get("consent"))throw Error("Permission is required.");result=await client.auth.signUp({email,password,options:{emailRedirectTo:URL_BASE}});if(result.error)throw result.error;authMessage=tr("Check your inbox for confirmation. Sign in after verification.","உறுதிப்படுத்த மின்னஞ்சலைப் பாருங்கள்.");authMode="signin"}
+  else if(mode==="reset"){result=await client.auth.resetPasswordForEmail(email,{redirectTo:URL_BASE});if(result.error)throw result.error;authMessage=tr("If an account exists, check your inbox for a reset link.","கணக்கு இருந்தால் மின்னஞ்சலில் மீட்டமைப்பு இணைப்பைப் பாருங்கள்.");authMode="signin"}
+  else{result=await client.auth.signInWithPassword({email,password});if(result.error)throw result.error;if(result.data?.session)await handleSession(result.data.session,"SIGNED_IN");authMessage=tr("Signed in successfully.","வெற்றிகரமாக உள்நுழைந்தது.")}
+ }catch(e){authError=true;authMessage=msg(e)}
+ finally{authBusy=false;repaintAccount()}
+}
+async function saveContent(form){
+ if(!client||!user||!isAdmin||adminBusy)return;
+ const token=epoch,d=new FormData(form),kind=editRow?.kind||String(d.get("kind")),published=d.get("published")!==null,id=editRow?.id||C.uuid();let raw={},newFile=null;
+ const val=k=>String(d.get(k)||"").trim();
+ adminMessage="";adminError=false;adminBusy=true;const submit=form.querySelector('button[type="submit"]');if(submit)submit.disabled=true;
+ try{
+  if(kind==="question"){const type=val("type"),a=val("answer").toUpperCase();let answer=type==="numeric"?(a===""?null:Number(a)):type==="multi"?a.split(",").map(v=>"ABCD".indexOf(v.trim())).filter((n,i,arr)=>arr[i]!==""&&n>=0):"ABCD".indexOf(a);
+    if(type==="mcq"&&!/^[ABCD]$/.test(a)||type==="multi"&&!/^[ABCD](?:\s*,\s*[ABCD]){1,3}$/.test(a))throw Error("Enter a valid option or comma-separated set of options.");
+    raw={chapter:val("chapter"),type,q:val("question"),solution:val("solution"),level:val("level"),options:[0,1,2,3].map(i=>val("option"+i)),answer};
+  }else if(kind==="live"){raw={title:val("title"),start:val("start")?val("start")+(val("start").length===16?":00":"")+"+05:30":"",url:val("url")}}
+  else{raw={title:val("title"),ta:val("ta"),exam:val("exam"),grade:Number(val("grade")),subject:val("subject")};
+    if(kind==="lecture"){const media=C.youtube(val("media"));if(!media)throw Error("Use a valid HTTPS YouTube video or playlist link.");Object.assign(raw,media,{topic:val("topic"),count:Number(val("count"))})}
+    else{raw.url=val("url");raw.storagePath=editRow?.payload?.url===raw.url?editRow?.payload?.storagePath:"";let file=d.get("pdf");
+      if(file&&file.size){if(!d.get("publicPdf"))throw Error("Confirm that this PDF may be public.");if(file.size>10485760||file.type!=="application/pdf"||!String(file.name).toLowerCase().endsWith(".pdf"))throw Error("Choose a PDF up to 10 MB.");
+        // Check file signature; still only share trusted PDFs that you own or may distribute.
+        const header=new TextDecoder().decode(await file.slice(0,5).arrayBuffer());if(header!=="%PDF-")throw Error("The selected file is not a valid PDF.");
+        if(!C.validateContent(kind,{...raw,url:"https://example.com/placeholder.pdf"}))throw Error("Fill the title, exam, class and subject before uploading.");
+        const path=C.uuid()+".pdf";const {error}=await client.storage.from("dk-notes").upload(path,file,{contentType:"application/pdf",upsert:false});if(error)throw error;newFile=path;raw.storagePath=path;raw.url=client.storage.from("dk-notes").getPublicUrl(path).data.publicUrl;
+      }
+    }
+  }
+  const payload=C.validateContent(kind,raw);if(!payload)throw Error("Please check all required fields and answers.");if(epoch!==token||!isAdmin)throw Error("Your admin session has changed.");
+  let response=editRow?await client.from("dk_content").update({payload,published}).eq("id",id).select("id").single():await client.from("dk_content").insert({id,kind,payload,published}).select("id").single();
+  if(response.error)throw response.error;newFile=null;editRow=null;editorKind=kind;adminMessage=published?"Content published.":"Draft saved.";adminError=false;
+  if(epoch===token){await refreshContent();adminBusy=false;await loadAdmin();adminMessage=published?"Content published.":"Draft saved."}
+ }catch(e){
+   let cleanup="";
+   if(newFile&&client){try{const {error}=await client.storage.from("dk-notes").remove([newFile]);if(error)cleanup=" Uploaded PDF may remain in Storage; remove it manually."}catch{cleanup=" Uploaded PDF may remain in Storage; remove it manually."}}
+   if(epoch===token){adminError=true;adminMessage=msg(e)+cleanup;const box=form.querySelector(".p4-form-error");if(box)box.remove();const div=document.createElement("div");div.className="p4-feedback error p4-form-error";div.setAttribute("role","alert");div.textContent=adminMessage;form.prepend(div)}
+ }finally{if(epoch===token){adminBusy=false;if(submit)submit.disabled=false;if(!adminError)repaintAdmin()}}
+}
+async function togglePublication(id){
+ if(!isAdmin||!user||!client||adminBusy)return;let row=adminRows.find(r=>r.id===id);if(!row)return;
+ const token=epoch;adminBusy=true;repaintAdmin();
+ try{const {error}=await client.from("dk_content").update({published:!row.published}).eq("id",id).select("id").single();if(error)throw error;await refreshContent();if(token===epoch){adminBusy=false;await loadAdmin();adminMessage=row.published?"Content unpublished. Public PDFs remain accessible by URL.":"Content published.";adminError=false}}
+ catch(e){if(token===epoch){adminError=true;adminMessage=msg(e)}}finally{if(token===epoch){adminBusy=false;repaintAdmin()}}
+}
+views.account=accountView;views.admin=adminView;
+globalThis.DKCloud={userId,record,sync,refreshContent};
+app.addEventListener("click",async e=>{
+ const b=e.target.closest("[data-p4]");if(!b)return;const k=b.dataset.p4,id=b.dataset.id;
+ if(["signin","signup","reset"].includes(k)){authMode=k;authError=false;authMessage="";repaintAccount();return}
+ if(k==="sync"){await sync();return}
+ if(k==="import"){importGuest();return}
+ if((k==="logout"||k==="offlineLogout")&&client){
+  if(k==="offlineLogout"&&!window.confirm("Pending records will stay on this browser until you sign in again. If browser data is cleared, those records may be lost. Continue?"))return;
+  if(k==="logout"&&pending.length){const success=await sync();if(!success||pending.length){authError=true;authMessage="Some records have not synced. Reconnect and tap Sync now, or use Sign out offline. Pending records remain on this browser.";repaintAccount();return}}
+  const {error}=await client.auth.signOut({scope:"local"});if(error){authMessage=msg(error);authError=true}else{authMessage="";authError=false;await handleSession(null,"SIGNED_OUT")}repaintAccount();return
+ }
+ if(k==="google"&&client&&cfg.googleLoginEnabled){try{const {error}=await client.auth.signInWithOAuth({provider:"google",options:{redirectTo:URL_BASE}});if(error)throw error}catch(e){authError=true;authMessage=msg(e);repaintAccount()}return}
+ if(routeName()!=="admin"||!isAdmin||!user)return;
+ if(k==="refreshAdmin"){loadAdmin();return}
+ if(k==="newItem"){editRow=null;editorKind="lecture";repaintAdmin();return}
+ if(k==="edit"){editRow=adminRows.find(r=>r.id===id)||null;editorKind=editRow?.kind||"lecture";adminMessage="";repaintAdmin();return}
+ if(k==="publish"){togglePublication(id);return}
+});
+app.addEventListener("change",e=>{if(routeName()==="admin"&&isAdmin&&e.target.name==="kind"){if(editRow){e.target.value=editRow.kind;return}editorKind=e.target.value;repaintAdmin()}});
+app.addEventListener("submit",async e=>{
+ if(e.target.id==="p4-auth"){e.preventDefault();handleAuth(e.target)}
+ if(e.target.id==="p4-content-form"){e.preventDefault();saveContent(e.target)}
+ if(e.target.id==="p4-password"&&client&&recovery&&user){e.preventDefault();const d=new FormData(e.target);try{const {error}=await client.auth.updateUser({password:String(d.get("password")||"")});if(error)throw error;recovery=false;authMode="signin";authError=false;authMessage="Password updated."}catch(err){authError=true;authMessage=msg(err)}repaintAccount()}
+});
+document.getElementById("language")?.addEventListener("click",updateAccountLink);
+window.addEventListener("hashchange",()=>{updateAccountLink();if(routeName()==="tests")updateStudyLabel();if(routeName()==="admin"&&isAdmin&&!adminLoaded)loadAdmin()});
+window.addEventListener("online",()=>{if(user)scheduleSync(50);refreshContent()});
+window.addEventListener("focus",()=>{if(user)scheduleSync(500)});
+if(enabled){
+ try{
+  client=globalThis.supabase.createClient(cfg.projectUrl,cfg.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"implicit"}});
+  const cached=get(contentKey,[]);if(Array.isArray(cached)&&cached.length)applyContent(cached);
+  client.auth.onAuthStateChange((event,session)=>{setTimeout(()=>handleSession(session,event),0)});
+  // INITIAL_SESSION is emitted by the SDK. A fallback makes blocked sessions readable.
+  setTimeout(()=>{if(initializing){initializing=false;repaintAccount()}},12000);
+  refreshContent();setInterval(()=>{if(user)scheduleSync(0)},60000)
+ }catch(e){initializing=false;authMessage=msg(e);authError=true}
+}
+route();updateAccountLink();
+if(globalThis.DK_TEST_MODE)globalThis.DK_PHASE4_TEST={get user(){return user},get isAdmin(){return isAdmin},get events(){return events},get pending(){return pending},handleSession,accountView,adminView,record,sync,applyContent};
+})();
