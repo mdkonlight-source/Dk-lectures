@@ -3,7 +3,7 @@ const DK = {
   whatsapp: "919600744408",
   youtube: "https://www.youtube.com/@dklectures7",
 
-  // "Meet DK" section on the Home screen. Edit the text freely.
+  // "Meet Dinesh" section on the Home screen. Edit the text freely.
   about: {
     name: "Dineshkumar",
     role: "Physics teacher, DK Lectures",
