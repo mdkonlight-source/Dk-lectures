@@ -1,4 +1,4 @@
-const C="dk-phase2-v1", F=["./","index.html","data.js","manifest.webmanifest"];
+const C="dk-phase3-v1", F=["./","index.html","data.js","practice-data.js","practice.js","manifest.webmanifest"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("dk-")&&k!==C).map(k=>caches.delete(k)))));self.clients.claim()});
 self.addEventListener("fetch",e=>{
