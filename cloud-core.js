@@ -85,7 +85,7 @@ function blank(){return {attempts:Object.create(null),bookmarks:[],history:[]}}
 function validCount(v){return Number.isInteger(v)&&v>=0&&v<=1000000}
 function normSnapshot(q,id){if(!q||!qid.test(id))return null;let v=validateContent("question",q);return v?{id,...v,origin:clean(q.origin,100)||v.origin}:null}
 function normMock(r){
- if(!r||typeof r.id!=="string"||!/^mock-[a-zA-Z0-9_-]{1,90}$/.test(r.id)||!Array.isArray(r.rows)||r.rows.length<1||r.rows.length>30)return null;
+ if(!r||typeof r.id!=="string"||!/^mock-[a-zA-Z0-9_-]{1,90}$/.test(r.id)||!Array.isArray(r.rows)||r.rows.length<1||r.rows.length>90)return null;
  const rows=r.rows.map(x=>{if(!x||!qid.test(x.id||"")||!["correct","wrong","skipped"].includes(x.status))return null;let v=x.value??null;if(typeof v==="string")v=v.slice(0,100);else if(Array.isArray(v))v=v.filter(x=>Number.isInteger(x)&&x>=0&&x<4).slice(0,4);else if(typeof v!=="number")v=null;let question=normSnapshot(x.question,x.id);return {id:x.id,value:v,status:x.status,...(question?{question}:{})}}).filter(Boolean);
  if(!rows.length)return null;
  const correct=rows.filter(x=>x.status==="correct").length,wrong=rows.filter(x=>x.status==="wrong").length;
