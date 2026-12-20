@@ -98,7 +98,7 @@ async function handleSession(session,event){
  const next=session?.user||null,old=user?.id,accountChanged=next?.id!==old;
  if(event==="PASSWORD_RECOVERY")recovery=true;
  if(!next&&recovery)recovery=false;
- if(accountChanged){
+ if(accountChanged){closeDK();
    clearTimeout(syncTimer);epoch++;syncBusy=false;syncJob=null;syncAgain=false;resetAdmin();user=next;events=[];pending=[];syncState=next?"waiting":"guest";
    if(next){
     const cached=get(cacheKey(next.id),{})||{};events=C.mergeEvents(cached.events,cached.pending);pending=C.mergeEvents(cached.pending);
@@ -140,6 +140,17 @@ function applyContent(rows){
  DK.live=lives[0]?.payload||baseline.live;
  P.setQuestions(contentRows);
  if(["home","lectures","notes","live"].includes(routeName()))paint()
+}
+let checkingDK=false;
+async function checkContent(){
+ if(!client||checkingDK||document.hidden)return;
+ checkingDK=true;
+ try{
+ const {data,count,error}=await client.from("dk_content").select("id,updated_at",{count:"exact"}).eq("published",true).order("updated_at",{ascending:false}).order("id",{ascending:true}).limit(1);
+ const latest=contentRows.reduce((a,b)=>!a||Date.parse(b.updated_at)>Date.parse(a.updated_at)?b:a,null);
+ if(error||count!==contentRows.length||!latest||latest.id!==data?.[0]?.id||Date.parse(latest.updated_at)!==Date.parse(data[0].updated_at))await refreshContent();
+ else contentState="ready";
+ }catch{contentState="offline"}finally{checkingDK=false}
 }
 async function refreshContent(){
  if(!client)return false;
@@ -291,7 +302,88 @@ async function togglePublication(id){
  try{const {error}=await client.from("dk_content").update({published:!row.published}).eq("id",id).select("id").single();if(error)throw error;await refreshContent();if(token===epoch){adminBusy=false;await loadAdmin();adminMessage=row.published?"Content unpublished. Public PDFs remain accessible by URL.":"Content published.";adminError=false}}
  catch(e){if(token===epoch){adminError=true;adminMessage=msg(e)}}finally{if(token===epoch){adminBusy=false;repaintAdmin()}}
 }
-views.account=accountView;views.admin=adminView;
+let fetchedStreams=[],lastStreamCheck=0;
+async function loadStreams(){
+ if(!client||routeName()!=="live"||document.hidden||Date.now()-lastStreamCheck<300000)return;
+ lastStreamCheck=Date.now();
+ try{
+ const {data,error}=await client.functions.invoke("dk-streams",{body:{}});
+ if(error||!Array.isArray(data?.sessions))throw Error();
+ fetchedStreams=data.sessions.filter(x=>/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(x.url)).map(payload=>({kind:"live",payload}));
+ }catch{fetchedStreams=[]}
+ if(routeName()==="live")paint();
+}
+window.addEventListener('hashchange',loadStreams);
+window.addEventListener('focus',loadStreams);
+setInterval(loadStreams,300000);
+function schedule(rows,now){
+ const list=rows.filter(r=>r.kind==="live").map(r=>r.payload);
+ if(baseline.live&&!list.some(x=>x.url===baseline.live.url))list.push(baseline.live);
+ return list.filter((x,i)=>(!x.url||list.findIndex(y=>y.url===x.url&&(x.live||x.start===y.start))===i)&&(x.live||Date.parse(x.start)>now-3*3600000)).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+}
+views.live=()=>{
+ const now=Date.now(),list=schedule([...fetchedStreams,...contentRows],now);
+ const link=(url,label)=>'<div><a class="btn sm" target="_blank" rel="noopener" href="'+E(url)+'">'+label+'</a></div>';
+ return pageHeading(tr("Live classes","நேரலை வகுப்புகள்"),tr("Class times are shown in IST.","இந்திய நேரப்படி வகுப்பு அட்டவணை."))+'<div class="split"><section class="feature live-box">'+
+ (list.map(x=>'<article style="margin-bottom:22px"><span class="live-label">'+(x.live?tr("Live now","நேரலையில்"):Date.parse(x.start)<=now?tr("Recently scheduled","சமீபத்திய வகுப்பு"):tr("Upcoming","அடுத்த வகுப்பு"))+'</span><h3>'+E(x.title)+'</h3><p>'+new Date(x.start).toLocaleString(lang==="ta"?"ta-IN":"en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"})+' IST</p>'+link(x.url,tr("Open YouTube Live","நேரலையைத் திற"))+'</article>').join('')||'<h3>'+tr("No upcoming class listed","அடுத்த வகுப்பு இன்னும் அறிவிக்கப்படவில்லை")+'</h3><p>'+tr("Check YouTube for new announcements and replays.","புதிய அறிவிப்புகளையும் பதிவுகளையும் YouTube இல் காணலாம்.")+'</p>')+
+ link(DK.youtube+"/streams",tr("All YouTube streams","அனைத்து நேரலைகளும்"))+'</section><section class="feature"><h3>'+tr("Ask about a live class","நேரலை பற்றி கேளுங்கள்")+'</h3><p>'+tr("Share your exam, chapter and question.","தேர்வு, பாடம் மற்றும் கேள்வியை அனுப்புங்கள்.")+'</p>'+link("https://wa.me/919600744408?text=Next%20DK%20Lectures%20live%20class%3F","WhatsApp")+'</section></div>'
+};
+setInterval(()=>{if(routeName()==="live"&&!document.hidden)paint()},60000);
+const memberButtons=()=>'<div class="row" style="margin:16px 0"><button class="btn sm" data-member="courses">'+tr("Premium courses","சிறப்பு வகுப்புகள்")+'</button><button class="btn sm" data-member="profile">'+tr("Student profile","மாணவர் விவரம்")+'</button></div>';
+views.account=()=>user&&!recovery?memberButtons()+accountView():accountView();
+views.admin=()=>user&&isAdmin?'<div class="row" style="margin-bottom:16px"><button class="btn sm" data-member="roster">Students & progress</button><button class="btn sm" data-member="create">Add premium course</button></div>'+adminView():adminView();
+let modalDK;
+function closeDK(){modalDK?.remove();modalDK=null}
+window.addEventListener("hashchange",closeDK);
+async function showMember(action,id){
+ if(!user||!client||recovery)return;
+ closeDK();
+ const dialog=modalDK=document.createElement('dialog');
+ dialog.style.cssText='width:min(94vw,620px);max-height:86vh;border:1px solid #cdd9ed;border-radius:20px;padding:0;color:#122344;overflow:auto';
+ dialog.innerHTML='<div class="p4-panel p4-form"><button type="button" class="btn sm" style="align-self:flex-end;justify-self:end" data-close>× '+tr("Close","மூடு")+'</button><div class="p4-form" data-body>…</div><p role="status"></p></div>';
+ dialog.querySelector('[data-close]').onclick=closeDK;
+ document.body.append(dialog);dialog.showModal();
+ const box=dialog.querySelector('[data-body]'),status=dialog.querySelector('[role=status]'),who=user.id;
+ const read=async q=>{const {data,error}=await q;if(error||who!==user?.id||dialog!==modalDK)throw Error();return data};
+ const btn=(a,label,v='')=>'<button class="btn sm" type="button" data-member="'+a+'" data-course="'+E(v)+'">'+label+'</button>';
+ const save=(fn)=>{box.querySelector('form').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget;if(f.dataset.busy)return;f.dataset.busy='1';try{await fn(new FormData(f));status.textContent=tr('Saved','சேமிக்கப்பட்டது')}catch{status.textContent=tr('Could not save. Please retry.','மீண்டும் முயலவும்.')}finally{delete f.dataset.busy}}};
+ try{
+ if(action==='profile'){
+ const p=await read(client.from('dk_student_profiles').select('nickname,goal').maybeSingle());
+ box.innerHTML='<h2>'+tr('Student profile','மாணவர் விவரம்')+'</h2><p>'+tr('Optional. Use a nickname. Your teacher will see this profile, past and future practice totals, mock count and course access status. Removing your profile stops sharing and keeps your own progress.','விருப்பத்தேர்வு. புனைப்பெயரைப் பயன்படுத்தவும். உங்கள் ஆசிரியர் இந்த விவரம், பழைய மற்றும் புதிய பயிற்சி முடிவுகள், தேர்வு எண்ணிக்கை மற்றும் வகுப்பு அணுகலைப் பார்ப்பார். விவரத்தை நீக்கினால் பகிர்வு நிற்கும். உங்கள் முன்னேற்றம் சேமிக்கப்படும்.')+'</p><form class="p4-form"><label>'+tr('Nickname','புனைப்பெயர்')+'<input name="nickname" required maxlength="50"></label><label>'+tr('Exam','தேர்வு')+'<select name="goal"><option>NEET</option><option>JEE</option><option>Both</option></select></label><label class="p4-check"><input type="checkbox" required>'+tr('Share with DK Lectures. If under 18, I have parent or guardian permission.','DK Lectures உடன் பகிர்கிறேன். 18 வயதுக்குக் கீழ் எனில் பெற்றோர் அனுமதி பெற்றுள்ளேன்.')+'</label><button class="btn">'+tr('Save and share','சேமித்துப் பகிரவும்')+'</button></form>'+(p?btn('remove',tr('Remove shared profile','பகிர்வை நிறுத்து')):'');
+ const f=box.querySelector('form');f.elements.nickname.value=p?.nickname||'';f.elements.goal.value=p?.goal||'NEET';
+ save(async d=>{const v={nickname:d.get('nickname').trim(),goal:d.get('goal')};await read(p?client.from('dk_student_profiles').update(v).eq('student',who).select().single():client.from('dk_student_profiles').insert(v));await showMember('profile');if(modalDK)modalDK.querySelector('[role=status]').textContent=tr('Shared','பகிரப்பட்டது')});
+ }else if(action==='remove'){
+ await read(client.from('dk_student_profiles').delete().eq('student',who));box.textContent=tr('Profile removed. Your progress is retained.','பகிர்வு நிறுத்தப்பட்டது.');
+ }else if(action==='roster'&&isAdmin){
+ const rows=await read(client.rpc('dk_roster'));
+ box.innerHTML='<h2>Students & progress</h2><p>Opted-in learners · synced activity only</p>'+ (rows.map(r=>'<article class="p4-panel"><h3>'+E(r.nickname)+' · '+E(r.goal)+'</h3><p>'+r.correct+' correct / '+r.practice+' practice attempts · '+r.mocks+' mocks</p><p>'+E(r.access_summary||'Free')+'</p></article>').join('')||'<p>No shared profiles yet.</p>');
+ }else if(action==='create'&&isAdmin){
+ box.innerHTML='<h2>Add premium course</h2><p>Only the title will be listed. Test purchases never grant access.</p><form class="p4-form"><label>Title<input required name="title" maxlength="140"></label><label>Optional test price in ₹<input type="number" name="price" min="1" max="100000" step="1"></label><label>Private lesson text<textarea name="lesson" required maxlength="45000"></textarea></label><button class="btn">Publish locked course</button></form>';
+ save(async d=>{const c=await read(client.from('dk_courses').insert({title:d.get('title'),price_paise:d.get('price')?Number(d.get('price'))*100:null}).select().single());await read(client.from('dk_course_material').insert({course:c.id,lesson:d.get('lesson')}));await read(client.from('dk_courses').update({published:true}).eq('id',c.id));box.textContent='Course listed.'});
+ }else if(action==='courses'){
+ const rows=await read(client.from('dk_courses').select('id,title,price_paise').eq('published',true));
+ box.innerHTML='<h2>'+tr('Premium courses','சிறப்பு வகுப்புகள்')+'</h2><p>'+tr('Free lessons and practice stay open. Payments are not enabled.','இலவச வகுப்புகள் தொடரும். கட்டணம் இன்னும் செயல்படுத்தப்படவில்லை.')+'</p>'+(rows.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3>'+btn('open',tr('Check access','அணுகலைச் சரிபார்'),r.id)+(isAdmin&&r.price_paise?btn('test','Test checkout · ₹'+r.price_paise/100,r.id):'')+'</article>').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>');
+ }else if(action==='test'&&isAdmin){
+ box.textContent='Preparing administrator test checkout…';
+ const call=async fields=>{const result=await read(client.functions.invoke('dk-checkout-test',{body:{course:id,...fields}}));if(result.error)throw Error();return result};
+ const order=await call({});
+ if(!order.id?.startsWith('rzp_test_'))throw Error();
+ if(!window.Razorpay)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://checkout.razorpay.com/v1/checkout.js';script.onload=resolve;script.onerror=reject;document.head.append(script)});
+ if(modalDK!==dialog||who!==user?.id)return;
+ const checkout=new window.Razorpay({key:order.id,amount:order.amount,currency:'INR',order_id:order.order,name:'DK Lectures · TEST',handler:async r=>{
+ try{const res=await call({order:order.order,payment:r.razorpay_payment_id,signature:r.razorpay_signature});box.textContent=res.verified?'Test verified. No real access granted.':'Unverified'}catch{box.textContent='Test payment could not be verified.'}
+ },modal:{ondismiss:()=>{box.textContent='Test cancelled.'}}});
+ box.textContent='Test only. No real payment or course access.';
+ dialog.close();dialog.show();checkout.open();
+ }else if(action==='open'){
+ const row=await read(client.from('dk_course_material').select('lesson').eq('course',id).maybeSingle());
+ box.style.whiteSpace='pre-wrap';box.textContent=row?.lesson||tr('Locked. This account has no active access.','இந்தக் கணக்கிற்கு அணுகல் இல்லை.');
+ }
+ }catch{box.textContent=action==='test'?'Test checkout unavailable. Check the Razorpay test credentials and course price.':tr('Could not load. Check your connection and retry.','மீண்டும் முயலவும்.')}
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-member]');if(b)showMember(b.dataset.member,b.dataset.course)});
+
 globalThis.DKCloud={userId,record,sync,refreshContent};
 app.addEventListener("click",async e=>{
  const b=e.target.closest("[data-p4]");if(!b)return;const k=b.dataset.p4,id=b.dataset.id;
@@ -333,9 +425,9 @@ if(enabled){
   client.auth.onAuthStateChange((event,session)=>{setTimeout(()=>handleSession(session,event),0)});
   // INITIAL_SESSION is emitted by the SDK. A fallback makes blocked sessions readable.
   setTimeout(()=>{if(initializing){initializing=false;repaintAccount()}},12000);
-  refreshContent();checkGoogle();setInterval(()=>{if(user)scheduleSync(0)},60000)
+  checkContent();setInterval(()=>{if(routeName()==="live")checkContent()},180000);checkGoogle();setInterval(()=>{if(user)scheduleSync(0)},60000)
  }catch(e){initializing=false;authMessage=msg(e);authError=true}
 }
-route();updateAccountLink();
+route();loadStreams();if(routeName()==="live")paint();updateAccountLink();
 if(globalThis.DK_TEST_MODE)globalThis.DK_PHASE4_TEST={checkGoogle,get googleReady(){return googleReady},get user(){return user},get isAdmin(){return isAdmin},get events(){return events},get pending(){return pending},handleSession,accountView,adminView,record,sync,applyContent};
 })();
