@@ -124,11 +124,11 @@ async function handleSession(session,event){
 }
 async function allContent(publishedOnly){
  let out=[];
- for(let start=0;start<100000;start+=200){
-   let q=client.from("dk_content").select("id,kind,payload,published,updated_at").order("id",{ascending:true}).range(start,start+199);
+ for(let start=0;start<100000;start+=500){
+   let q=client.from("dk_content").select("id,kind,payload,published,updated_at").order("id",{ascending:true}).range(start,start+499);
    if(publishedOnly)q=q.eq("published",true);
    const {data,error}=await q;if(error)throw error;
-   out.push(...(data||[]));if(!data||data.length<200)break
+   out.push(...(data||[]));if(!data||data.length<500)break
  }
  return C.normalizeRows(out)
 }
@@ -146,6 +146,7 @@ async function checkContent(){
  if(!client||checkingDK||document.hidden)return;
  checkingDK=true;
  try{
+ if(!contentRows.length){await refreshContent();return}
  const {data,count,error}=await client.from("dk_content").select("id,updated_at",{count:"exact"}).eq("published",true).order("updated_at",{ascending:false}).order("id",{ascending:true}).limit(1);
  const latest=contentRows.reduce((a,b)=>!a||Date.parse(b.updated_at)>Date.parse(a.updated_at)?b:a,null);
  if(error||count!==contentRows.length||!latest||latest.id!==data?.[0]?.id||Date.parse(latest.updated_at)!==Date.parse(data[0].updated_at))await refreshContent();
@@ -331,7 +332,7 @@ views.live=()=>{
 setInterval(()=>{if(routeName()==="live"&&!document.hidden)paint()},60000);
 const memberButtons=()=>'<div class="row" style="margin:16px 0"><button class="btn sm" data-member="courses">'+tr("Premium courses","சிறப்பு வகுப்புகள்")+'</button><button class="btn sm" data-member="profile">'+tr("Student profile","மாணவர் விவரம்")+'</button></div>';
 views.account=()=>user&&!recovery?memberButtons()+accountView():accountView();
-views.admin=()=>user&&isAdmin?'<div class="row" style="margin-bottom:16px"><button class="btn sm" data-member="roster">Students & progress</button><button class="btn sm" data-member="create">Add premium course</button></div>'+adminView():adminView();
+views.admin=()=>user&&isAdmin?'<div class="row" style="margin-bottom:16px"><button class="btn sm" data-member="roster">Students & progress</button><button class="btn sm" data-member="courses">Manage courses</button></div>'+adminView():adminView();
 let modalDK;
 function closeDK(){modalDK?.remove();modalDK=null}
 window.addEventListener("hashchange",closeDK);
@@ -358,12 +359,17 @@ async function showMember(action,id){
  }else if(action==='roster'&&isAdmin){
  const rows=await read(client.rpc('dk_roster'));
  box.innerHTML='<h2>Students & progress</h2><p>Opted-in learners · synced activity only</p>'+ (rows.map(r=>'<article class="p4-panel"><h3>'+E(r.nickname)+' · '+E(r.goal)+'</h3><p>'+r.correct+' correct / '+r.practice+' practice attempts · '+r.mocks+' mocks</p><p>'+E(r.access_summary||'Free')+'</p></article>').join('')||'<p>No shared profiles yet.</p>');
- }else if(action==='create'&&isAdmin){
- box.innerHTML='<h2>Add premium course</h2><p>Only the title will be listed. Test purchases never grant access.</p><form class="p4-form"><label>Title<input required name="title" maxlength="140"></label><label>Optional test price in ₹<input type="number" name="price" min="1" max="100000" step="1"></label><label>Private lesson text<textarea name="lesson" required maxlength="45000"></textarea></label><button class="btn">Publish locked course</button></form>';
- save(async d=>{const c=await read(client.from('dk_courses').insert({title:d.get('title'),price_paise:d.get('price')?Number(d.get('price'))*100:null}).select().single());await read(client.from('dk_course_material').insert({course:c.id,lesson:d.get('lesson')}));await read(client.from('dk_courses').update({published:true}).eq('id',c.id));box.textContent='Course listed.'});
+ }else if((action==='create'||action==='edit')&&isAdmin){
+ const course=id?await read(client.from('dk_courses').select('title,published').eq('id',id).single()):null;
+ const material=id?await read(client.from('dk_course_material').select('lesson').eq('course',id).maybeSingle()):null;
+ box.innerHTML='<h2>'+(id?'Edit course':'New course')+'</h2><p>₹499 · One-time access per course. Student payments are disabled.</p><form class="p4-form"><label>Title<input required name="title" maxlength="140"></label><label>Private lesson text<textarea rows="12" name="lesson" required maxlength="45000"></textarea></label><label class="p4-check"><input type="checkbox" name="listed"> List title and price for students</label><button class="btn">Save course</button></form>';
+ const fields=box.querySelector('form').elements;
+ fields.title.value=course?.title||'';fields.lesson.value=material?.lesson||'';fields.listed.checked=!!course?.published;
+ save(async d=>{await read(client.rpc('dk_save_course',{course_id:id||null,course_title:d.get('title'),lesson_body:d.get('lesson'),listed:d.has('listed')}));await showMember('courses')});
  }else if(action==='courses'){
- const rows=await read(client.from('dk_courses').select('id,title,price_paise').eq('published',true));
- box.innerHTML='<h2>'+tr('Premium courses','சிறப்பு வகுப்புகள்')+'</h2><p>'+tr('Free lessons and practice stay open. Payments are not enabled.','இலவச வகுப்புகள் தொடரும். கட்டணம் இன்னும் செயல்படுத்தப்படவில்லை.')+'</p>'+(rows.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3>'+btn('open',tr('Check access','அணுகலைச் சரிபார்'),r.id)+(isAdmin&&r.price_paise?btn('test','Test checkout · ₹'+r.price_paise/100,r.id):'')+'</article>').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>');
+ let query=client.from('dk_courses').select('id,title,price_paise,published').order('title');
+ const rows=await read(isAdmin?query:query.eq('published',true));
+ box.innerHTML='<h2>'+tr('Premium courses','சிறப்பு வகுப்புகள்')+'</h2><p>'+tr('Free lessons and practice stay open. Payments are not enabled.','இலவச வகுப்புகள் தொடரும். கட்டணம் இன்னும் செயல்படுத்தப்படவில்லை.')+'</p>'+(isAdmin?btn('create','Add course'):'')+(rows.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்')+'</p><div class="row">'+btn('open',isAdmin?'Preview':tr('Check access','அணுகலைச் சரிபார்'),r.id)+(isAdmin?btn('edit','Edit',r.id)+btn('test','Test checkout',r.id):'')+'</div></article>').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>');
  }else if(action==='test'&&isAdmin){
  box.textContent='Preparing administrator test checkout…';
  const call=async fields=>{const result=await read(client.functions.invoke('dk-checkout-test',{body:{course:id,...fields}}));if(result.error)throw Error();return result};
