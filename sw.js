@@ -1,4 +1,4 @@
-const C="dk-practice-steps-90-v7";
+const C="dk-courses-live-v8";
 const F=["./","index.html","data.js","practice-data.js","practice.js","supabase.min.js","cloud-config.js","cloud-core.js","cloud.js","manifest.webmanifest","privacy.html"];
 const scope=self.registration.scope;
 const key=new Set(F.map(path=>new URL(path,scope).href));
