@@ -111,7 +111,11 @@ const DK = {
 ],
 
   // Live class: set title, start (ISO date/time with +05:30) and url when you confirm a session.
-  live: null,
+  live: {
+    title: "Moment of Inertia in a Nutshell | LIVE NEET & JEE Physics in Tamil",
+    start: "2026-12-20T09:00:00+05:30",
+    url: "https://www.youtube.com/watch?v=YJhCNsCCEB0"
+  },
 
   // Notes: put PDFs in the repo (same folder) or paste Google Drive links.
   notes: [
