@@ -352,12 +352,12 @@ window.addEventListener("hashchange",()=>{
  if(routeName()==='courses' && modalDK?.closest('#dkStudio [data-work]'))return;
  closeDK();
 });
-async function showMember(action,id){
+async function showMember(action,id,expectedFee){
  if(!user||!client||recovery)return;
  closeDK();
  if(action==='courses'&&isAdmin&&routeName()!=='courses'){location.hash='#courses';return}
  const target=isAdmin&&document.querySelector('#dkStudio [data-work]');
- const inline=target&&['courses','create','edit','videos','open','pdfs'].includes(action);
+ const inline=target&&['courses','create','edit','videos','open','pdfs','series'].includes(action);
  const dialog=modalDK=document.createElement(inline?'section':'dialog');
  dialog.style.cssText='width:min(94vw,620px);max-height:86vh;border:1px solid #cdd9ed;border-radius:20px;padding:0;color:#122344;overflow:auto';
  dialog.innerHTML='<div class="p4-panel p4-form"><button type="button" class="btn sm" style="align-self:flex-end;justify-self:end" data-close>× '+tr("Close","மூடு")+'</button><div class="p4-form" data-body>…</div><p role="status"></p></div>';
@@ -446,6 +446,77 @@ async function showMember(action,id){
  save(async d=>{const v={nickname:d.get('nickname').trim(),goal:d.get('goal')};await read(p?client.from('dk_student_profiles').update(v).eq('student',who).select().single():client.from('dk_student_profiles').insert(v));await showMember('profile');if(modalDK)modalDK.querySelector('[role=status]').textContent=tr('Shared','பகிரப்பட்டது')});
  }else if(action==='remove'){
  await read(client.from('dk_student_profiles').delete().eq('student',who));box.textContent=tr('Profile removed. Your progress is retained.','பகிர்வு நிறுத்தப்பட்டது.');
+ }else if(action==='series'){
+ const c=await read(client.from('dk_courses').select('title,published').eq('id',id).single());
+ const row=await read(client.from('dk_course_material').select('test_series,test_revision').eq('course',id).single());
+ const tests=row.test_series,letters=['A','B','C','D'];
+ let revision=row.test_revision;
+ const button=(key,label)=>'<button type="button" class="btn sm" data-'+key+'>'+label+'</button>';
+ const root='<small>'+E(c.title)+'</small><h2>'+tr('Test series','தேர்வுத் தொடர்')+'</h2>';
+ const at=sel=>box.querySelector(sel);
+ function list(){
+ box.innerHTML=root+(isAdmin?button('new','+ Add test'):'')+(tests.length?'':'<p>'+tr('No tests yet.','இன்னும் தேர்வுகள் இல்லை.')+'</p>')+tests.map((t,i)=>'<article class="p4-panel"><h3>'+E(t.title)+'</h3><p>'+t.q.length+' '+tr('questions','கேள்விகள்')+'</p><div class="row">'+button('run="'+i+'"',tr('Start test','தொடங்கு'))+(isAdmin?button('modify="'+i+'"','Edit test')+button('remove="'+i+'"','Remove test'):'')+'</div></article>').join('')+btn('open',tr('Back to course','வகுப்புக்குத் திரும்பு'),id);
+ box.onclick=e=>{
+ const d=e.target.closest('button')?.dataset;if(!d)return;
+ if('run' in d)return run(tests[d.run]);
+ if(!isAdmin)return;
+ if('new' in d)edit(tests.length);
+ if('modify' in d)edit(+d.modify);
+ if('remove' in d&&confirm('Remove this test from '+c.title+'?'))save(tests.filter((_,i)=>i!==+d.remove));
+ };
+ }
+ async function save(next){
+ if(!isAdmin||who!==user?.id||dialog!==modalDK)return;
+ const controls=[...box.querySelectorAll('button,input,textarea,select')];controls.forEach(b=>b.disabled=true);
+ status.textContent='Saving…';
+ try{
+ revision=await read(client.rpc('dk_set_series',{cid:id,tests:next,revision}));
+ tests.splice(0,tests.length,...next);list();status.textContent='Test series saved.';
+ }catch{status.textContent='Save failed. Check your connection or reopen if edited elsewhere.';controls.forEach(b=>b.disabled=false)}
+ }
+ function edit(i){
+ box.onclick=null;status.textContent='';
+ const test=tests[i];
+ box.innerHTML=root+'<form class="p4-form"><label>Test title<input required maxlength="160" name="testTitle" placeholder="e.g. Mechanics • Test 1"></label><div class="p4-form" data-questions></div><div class="row">'+button('plus','+ Add question')+'<button class="btn" type="submit">Save test</button>'+button('cancel','Cancel')+'</div></form>';
+ const form=at('form'),host=at('[data-questions]');
+ form.elements.testTitle.value=test?.title||'';
+ function add(q){
+ const el=document.createElement('section');el.className='p4-panel p4-form';
+ el.innerHTML='<strong></strong><label>Question<textarea required rows="3" maxlength="4000"></textarea></label>'+letters.map(l=>'<label>Option '+l+'<input required maxlength="800"></label>').join('')+'<label>Correct answer<select required><option value="">Choose</option>'+letters.map((l,j)=>'<option value="'+j+'">'+l+'</option>').join('')+'</select></label><label>Step-by-step solution<textarea rows="3" maxlength="6000"></textarea></label>'+button('drop','Remove question');
+ host.append(el);el.querySelector('strong').textContent='Question '+host.children.length;
+ if(q){el.querySelectorAll('textarea,input,select').forEach((a,j)=>a.value=[q.text,...q.options,q.answer,q.solution][j])}
+ el.querySelector('[data-drop]').onclick=()=>{if(host.children.length===1){status.textContent='Keep at least one question.';return}el.remove();host.querySelectorAll('strong').forEach((s,k)=>s.textContent='Question '+(k+1))};
+ }
+ if(test)test.q.forEach(add);else add();
+ at('[data-plus]').onclick=()=>{add();host.lastElementChild.querySelector('textarea').focus()};
+ at('[data-cancel]').onclick=list;
+ form.onsubmit=e=>{
+ e.preventDefault();
+ for(const a of form.querySelectorAll('[required]'))if(!a.value.trim()){a.focus();return}
+ const next=tests.slice();
+ next[i]={title:form.elements.testTitle.value.trim(),q:Array.from(host.children,el=>{
+ const [text,a,b,c,d,key,solution]=Array.from(el.querySelectorAll('textarea,input,select'),x=>x.value.trim());
+ return {text,options:[a,b,c,d],answer:Number(key),solution};
+ })};
+ if(!c.published||confirm('Save this test for enrolled students now?'))save(next);
+ };
+ }
+ function run(t){
+ box.onclick=null;status.textContent='';
+ box.innerHTML=root+'<h3>'+E(t.title)+'</h3><form class="p4-form">'+t.q.map((q,i)=>'<section class="p4-panel" style="white-space:pre-wrap;overflow-wrap:anywhere"><strong>'+(i+1)+'. '+E(q.text)+'</strong>'+q.options.map((opt,j)=>'<label style="display:flex;gap:10px;padding:10px"><input style="width:auto" type="radio" name="q'+i+'" value="'+j+'">'+letters[j]+'. '+E(opt)+'</label>').join('')+'<p></p></section>').join('')+'<button class="btn">'+tr('Submit test','சமர்ப்பிக்க')+'</button></form>'+button('back',tr('All tests','அனைத்து தேர்வுகள்'));
+ at('[data-back]').onclick=list;
+ at('form').onsubmit=e=>{
+ e.preventDefault();let score=0;
+ const form=e.target,answers=new FormData(form);
+ form.querySelectorAll('section').forEach((el,i)=>{
+ const q=t.q[i],a=answers.get('q'+i),ok=a===String(q.answer);if(ok)score++;
+ el.querySelector('p').textContent=(ok?'✓ ':a===null?'Skipped · ':'✗ ')+letters[q.answer]+'. '+q.options[q.answer]+'\n'+q.solution;
+ });
+ form.querySelectorAll('input,button').forEach(x=>x.disabled=true);
+ const h=at('h3');h.textContent=t.title+' · '+score+' / '+t.q.length;h.scrollIntoView({block:'center'});
+ };
+ }
+ list();
  }else if(action==='roster'&&isAdmin){
  const rows=await read(client.rpc('dk_roster'));
  box.innerHTML='<h2>Students & progress</h2><p>Opted-in learners · synced activity only</p>'+ (rows.map(r=>'<article class="p4-panel"><h3>'+E(r.nickname)+' · '+E(r.goal)+'</h3><p>'+r.correct+' correct / '+r.practice+' practice attempts · '+r.mocks+' mocks</p><p>'+E(r.access_summary||'Free')+'</p></article>').join('')||'<p>No shared profiles yet.</p>');
@@ -456,9 +527,9 @@ async function showMember(action,id){
  const intro=parts.shift().trim();
  const chapters=[];
  while(parts.length){parts.shift();const part=parts.shift();if(!part)break;const [head,...body]=part.split('\n');chapters.push({key:chapterKey(head),title:head.slice(head.indexOf(' • ')+3),text:body.join('\n').trim()})}
- box.innerHTML='<h2>'+(id?'Edit course':'Add course')+'</h2><form class="p4-form dkform"><label>Course title<input name="heading" maxlength="140" required placeholder="Course name"></label><div class="dkgrid"><label>Category<select name="category">'+dkGroups.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('')+'</select></label><label>Display order<input type="number" min="1" max="9999" required name="sort"></label></div><p>₹499 per student · One-time payment</p><label>Course introduction or lesson text<textarea rows="5" name="intro" placeholder="Your introduction in Tamil or English"></textarea></label><h3>Chapters and lessons</h3><small>Use the arrows to change the order. Chapter numbers stay with their videos and PDFs.</small><div class="p4-form" data-lessons></div><div class="row"><button type="button" class="btn sm" data-new="Chapter">+ Add chapter</button><button type="button" class="btn sm" data-new="Lesson">+ Add lesson</button></div><label class="dklist"><input type="checkbox" name="listed">Publish for real purchases at ₹499</label><small>Leave unchecked to keep this course private. Save before adding recordings or PDFs.</small><div class="dksave"><p class="dkmsg" role="status"></p><div class="row"><button class="btn" type="submit">Save course</button>'+btn('courses','Cancel')+'</div></div></form>';
+ box.innerHTML='<h2>'+(id?'Edit course':'Add course')+'</h2><form class="p4-form dkform"><label>Course title<input name="heading" maxlength="140" required placeholder="Course name"></label><div class="dkgrid"><label>Category<select name="category">'+dkGroups.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('')+'</select></label><label>Display order<input type="number" min="1" max="9999" required name="sort"></label></div><label>Course amount (₹)<input type="number" name="fee" inputmode="numeric" required min="1" max="999999" step="1"></label><small>One-time payment per student</small><label>Course introduction or lesson text<textarea rows="5" name="intro" placeholder="Your introduction in Tamil or English"></textarea></label><h3>Chapters and lessons</h3><small>Use the arrows to change the order. Chapter numbers stay with their videos and PDFs.</small><div class="p4-form" data-lessons></div><div class="row"><button type="button" class="btn sm" data-new="Chapter">+ Add chapter</button><button type="button" class="btn sm" data-new="Lesson">+ Add lesson</button></div><label class="dklist"><input type="checkbox" name="listed">Publish for real purchases at the entered amount</label><small>Leave unchecked to keep this course private. Save before adding recordings or PDFs.</small><div class="dksave"><p class="dkmsg" role="status"></p><div class="row"><button class="btn" type="submit">Save course</button>'+btn('courses','Cancel')+'</div></div></form>';
  const form=box.querySelector('form'),f=form.elements,host=form.querySelector('[data-lessons]'),msg=form.querySelector('.dkmsg');
- f.heading.value=course?.title||'';f.category.value=course?.course_group??0;f.sort.value=course?.course_order||100;f.intro.value=intro;f.listed.checked=!!course?.published;
+ f.heading.value=course?.title||'';f.category.value=course?.course_group??0;f.sort.value=course?.course_order||100;f.intro.value=intro;f.listed.checked=!!course?.published;f.fee.value=(course?.price_paise??49900)/100;
  const used=new Set(chapters.map(c=>c.key));
  function addPart(c,open=false){
  const el=document.createElement('details');el.dataset.key=c.key;el.open=open;
@@ -491,17 +562,17 @@ async function showMember(action,id){
  }
  const body=chunks.filter(Boolean).join('\n\n').trim();
  if(!title||!body||body.length>45000||/^(Chapter|Lesson) \d+ • /m.test(chunks[0])){msg.textContent='Enter a title and introduction or add a chapter. Use the chapter buttons for numbered sections. Maximum 45,000 characters.';return}
- if((live||course?.published)&&!confirm(live?'Publish these details and enable real ₹499 purchases?':'Unpublish this course? Existing students will lose access while it is private.'))return;
+ if((live||course?.published)&&!confirm(live?'Publish these details and enable real ₹'+Number(f.fee.value)+' purchases?':'Unpublish this course? Existing students will lose access while it is private.'))return;
  submit.disabled=true;msg.textContent='Saving…';
  try{
  if(id&&chapters.some(c=>!keys.includes(c.key))){
  const linked=[...await recordings(),...await listPdfs()].find(v=>v.section&&!keys.includes(v.section)&&chapters.some(c=>c.key===v.section));
  if(linked){msg.textContent='Remove or reassign attachments before deleting '+linked.section+'.';return}
  }
- const result=await client.rpc('dk_edit_course_v2',{cid:id||null,heading:title,body,listed:live,category:Number(f.category.value),sort_number:Number(f.sort.value),old_body:material?.lesson??null,old_title:course?.title??null,old_live:course?.published??null,old_category:course?.course_group??null,old_sort:course?.course_order??null});
+ const result=await client.rpc('dk_edit_course_v3',{fee:Number(f.fee.value)*100,old_fee:course?.price_paise??null,cid:id||null,heading:title,body,listed:live,category:Number(f.category.value),sort_number:Number(f.sort.value),old_body:material?.lesson??null,old_title:course?.title??null,old_live:course?.published??null,old_category:course?.course_group??null,old_sort:course?.course_order??null});
  if(result.error){msg.textContent=result.error.message.includes('Changed since opening')?'This course changed in another tab. Copy your edits and reopen it.':'Could not save. Check your connection and permissions.';return}
  if(dialog!==modalDK||user?.id!==who)return;
- const cid=result.data;box.innerHTML='<h2>'+E(title)+'</h2><p>'+(live?'Published · ₹499':'Private draft saved')+'</p><div class="row">'+btn('edit','Edit course',cid)+btn('videos','Add videos',cid)+btn('pdfs','Add PDFs',cid)+btn('open','Preview',cid)+btn('courses','All courses')+'</div>';window.scrollTo(0,0)
+ const cid=result.data;box.innerHTML='<h2>'+E(title)+'</h2><p>'+(live?'Published · ₹'+Number(f.fee.value):'Private draft saved')+'</p><div class="row">'+btn('edit','Edit course',cid)+btn('videos','Add videos',cid)+btn('pdfs','Add PDFs',cid)+btn('series','Test series',cid)+btn('open','Preview',cid)+btn('courses','All courses')+'</div>';window.scrollTo(0,0)
  }catch{msg.textContent='Could not confirm the save. Check your connection.'}finally{submit.disabled=false}
  };
 
@@ -595,18 +666,19 @@ async function showMember(action,id){
  if(inline)box.insertAdjacentHTML('beforeend','<input type="search" aria-label="Find a course" placeholder="Find a course" style="padding:13px;border-radius:12px;border:1px solid #b9cae2">');
  const buckets=[[],[],[],[]];for(const row of rows)buckets[row.course_group??3].push(row);
  const labels=[tr('Class 11','வகுப்பு 11'),tr('Class 12','வகுப்பு 12'),tr('Exam preparation','தேர்வுப் பயிற்சி'),tr('Other courses','பிற வகுப்புகள்')];
- box.innerHTML+=buckets.map((items,i)=>items.length?'<h3 style="margin-top:22px;color:#2455a0">'+labels[i]+' · '+items.length+'</h3>'+'<div class="dkgrid">'+items.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+(owned(r.id)?tr('Enrolled','சேர்ந்துள்ளீர்கள்'):'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்'))+'</p><div class="row">'+(isAdmin||owned(r.id)?btn('open',isAdmin?'Preview':tr('Open course','வகுப்பைத் திற'),r.id):ready&&r.price_paise===49900?btn('review',tr('Review purchase','விவரங்கள்'),r.id):tr('Enrolment closed','சேர்க்கை தற்போது இல்லை'))+(isAdmin?btn('edit','Edit course',r.id)+btn('videos','Add videos',r.id)+btn('pdfs','Add PDFs',r.id)+btn('test','Test checkout',r.id):'')+'</div></article>').join('')+'</div>':'').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>';
+ box.innerHTML+=buckets.map((items,i)=>items.length?'<h3 style="margin-top:22px;color:#2455a0">'+labels[i]+' · '+items.length+'</h3>'+'<div class="dkgrid">'+items.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+(owned(r.id)?tr('Enrolled','சேர்ந்துள்ளீர்கள்'):'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்'))+'</p><div class="row">'+(isAdmin||owned(r.id)?btn('open',isAdmin?'Preview':tr('Open course','வகுப்பைத் திற'),r.id):ready&&r.price_paise>=100?btn('review',tr('Review purchase','விவரங்கள்'),r.id):tr('Enrolment closed','சேர்க்கை தற்போது இல்லை'))+(isAdmin?btn('edit','Edit course',r.id)+btn('videos','Add videos',r.id)+btn('pdfs','Add PDFs',r.id)+btn('test','Test checkout',r.id):'')+'</div>'+(isAdmin||owned(r.id)?'<div style="margin-top:12px">'+btn('series',isAdmin?'Test series':tr('Test series','தேர்வுத் தொடர்'),r.id)+'</div>':'')+'</article>').join('')+'</div>':'').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>';
  if(inline)box.querySelector('[type=search]').oninput=e=>{const term=e.target.value.trim().toLowerCase();for(const grid of box.querySelectorAll('.dkgrid')){for(const card of grid.children)card.hidden=!card.querySelector('h3').textContent.toLowerCase().includes(term);grid.previousElementSibling.hidden=!grid.querySelector('article:not([hidden])')}};
  }else if(action==='review'){
- const c=await read(client.from('dk_courses').select('title').eq('id',id).eq('published',true).eq('price_paise',49900).single());
- box.innerHTML='<h2>'+E(c.title)+'</h2><p>'+tr('₹499 once for this account. No renewal. Access starts after payment verification.','இந்தக் கணக்கிற்கு ஒருமுறை ₹499. கட்டணம் உறுதியானதும் அணுகலாம்.')+'</p>'+(id==='93b4a821-4d5e-4165-9c61-312441151f99'?'<p>'+tr('Six written lessons with worked examples, Tamil explanations and four final problems.','ஆறு எழுத்துப் பாடங்கள், தமிழ் விளக்கங்கள், படிப்படியான தீர்வுகள் மற்றும் நான்கு பயிற்சிக் கணக்குகள்.')+'</p><p>'+tr('Request a full refund within 7 days of payment. Duplicate charges and unresolved access failures also qualify after 7 days. Email mdkonlight@gmail.com.','7 நாட்களுக்குள் முழுக் கட்டணத்தைத் திரும்பக் கோரலாம். இரட்டைக் கட்டணம் அல்லது தீர்க்கப்படாத அணுகல் பிரச்சினைக்கு அதன் பிறகும் கோரலாம். தொடர்புக்கு mdkonlight@gmail.com.')+'</p>':'')+'<a target="_blank" rel="noopener" href="privacy.html#courses">'+tr('Payment and refund support','கட்டண உதவி')+'</a>'+btn('buy',tr('Pay ₹499 with Razorpay','₹499 செலுத்தவும்'),id);
+ const c=await read(client.from('dk_courses').select('title,price_paise').eq('id',id).eq('published',true).single());
+ box.innerHTML='<h2>'+E(c.title)+'</h2><p>'+tr('₹'+(c.price_paise/100)+' once for this account. No renewal. Access starts after payment verification.','இந்தக் கணக்கிற்கு ஒருமுறை ₹'+(c.price_paise/100)+'. கட்டணம் உறுதியானதும் அணுகலாம்.')+'</p>'+(id==='93b4a821-4d5e-4165-9c61-312441151f99'?'<p>'+tr('Six written lessons with worked examples, Tamil explanations and four final problems.','ஆறு எழுத்துப் பாடங்கள், தமிழ் விளக்கங்கள், படிப்படியான தீர்வுகள் மற்றும் நான்கு பயிற்சிக் கணக்குகள்.')+'</p><p>'+tr('Request a full refund within 7 days of payment. Duplicate charges and unresolved access failures also qualify after 7 days. Email mdkonlight@gmail.com.','7 நாட்களுக்குள் முழுக் கட்டணத்தைத் திரும்பக் கோரலாம். இரட்டைக் கட்டணம் அல்லது தீர்க்கப்படாத அணுகல் பிரச்சினைக்கு அதன் பிறகும் கோரலாம். தொடர்புக்கு mdkonlight@gmail.com.')+'</p>':'')+'<a target="_blank" rel="noopener" href="privacy.html#courses">'+tr('Payment and refund support','கட்டண உதவி')+'</a>'+btn('buy',tr('Pay ₹'+(c.price_paise/100)+' with Razorpay','₹'+(c.price_paise/100)+' செலுத்தவும்'),id);box.querySelector('[data-member="buy"]').dataset.fee=c.price_paise;
  }else if((action==='test'&&isAdmin)||action==='buy'){
  const test=action==='test',pending=tr('Payment unconfirmed. If debited, do not pay again. Check Courses or email mdkonlight@gmail.com.','பணம் பிடித்திருந்தால் மீண்டும் செலுத்த வேண்டாம். உதவிக்கு mdkonlight@gmail.com');
  box.textContent=test?'Preparing test checkout…':tr('Preparing checkout…','காத்திருக்கவும்…');
  const call=async fields=>{const result=await read(client.functions.invoke(test?'dk-checkout-test':'dk-checkout',{body:{course:id,...fields}}));if(result.error)throw Error();return result};
  const order=await call(test?{}:{action:'create'});
  if(order.pending){box.textContent=pending;return}
- if(!order.id?.startsWith(test?'rzp_test_':'rzp_live_')||(!test&&order.amount!==49900))throw Error();
+ if(!order.id?.startsWith(test?'rzp_test_':'rzp_live_')||!Number.isSafeInteger(order.amount)||order.amount<100)throw Error();
+ if(!test&&order.amount!==Number(expectedFee)){box.textContent='The pending order amount differs from the displayed fee. No payment started. Contact support before retrying.';return}
  if(!window.Razorpay)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://checkout.razorpay.com/v1/checkout.js';script.onload=resolve;script.onerror=reject;document.head.append(script)});
  if(modalDK!==dialog||who!==user?.id)return;
  const checkout=new window.Razorpay({key:order.id,amount:order.amount,currency:'INR',order_id:order.order,name:test?'DK Lectures · TEST':'DK Lectures',handler:async r=>{
@@ -618,8 +690,8 @@ async function showMember(action,id){
  const row=await read(client.from('dk_course_material').select('lesson').eq('course',id).maybeSingle());
  const notes=row?.lesson?await listPdfs().catch(()=>{status.textContent='Could not load PDF notes.';return []}):[];
  const vids=row?.lesson?await recordings().catch(()=>{status.textContent=tr('Could not load recordings. Reopen the course.','காணொளிகள் ஏற்றப்படவில்லை.');return []}):[];
- const sections=(row?.lesson||'').split(/\n+(?=(?:Chapter|Lesson) \d+ • )/);
- if(sections.length>1||notes.length||vids.length||isAdmin&&row?.lesson){
+ const sections=('\n'+(row?.lesson||'')).split(/\n+(?=(?:Chapter|Lesson) \d+ • )/);
+ if(row?.lesson||sections.length>1||notes.length||vids.length||isAdmin&&row?.lesson){
  const info=document.createElement('p');info.style.whiteSpace='pre-line';info.textContent=sections.shift();box.replaceChildren(info);
  if(isAdmin)box.insertAdjacentHTML('beforeend',btn('edit','Edit course',id)+btn('videos','Add videos',id)+btn('pdfs','Add PDFs',id));
  for(const pdf of notes.filter(p=>!p.section||!sections.some(s=>chapterKey(s)===p.section)))pdfLink(pdf,box);
@@ -628,13 +700,13 @@ async function showMember(action,id){
  const [title,...body]=section.split('\n'),item=document.createElement('details'),heading=document.createElement('summary'),content=document.createElement('div');
  item.className='p4-panel';heading.style.cssText='font-weight:700;cursor:pointer;line-height:1.5;padding:8px 0';heading.textContent=title;content.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;padding-block:10px';content.textContent=body.join('\n').trim();item.append(heading);const clips=vids.filter(v=>v.section&&v.section===chapterKey(section));if(clips.length)heading.textContent+=' · ▶ '+clips.length;for(const v of clips)player(v,item);for(const pdf of notes.filter(p=>p.section&&p.section===chapterKey(section)))pdfLink(pdf,item);item.append(content);item.ontoggle=()=>{if(!item.open)item.querySelectorAll('video').forEach(el=>el.pause());if(!item.open)item.querySelectorAll('iframe').forEach(el=>el.parentElement.replaceChildren())};box.append(item);
  }
- const back=document.createElement('button');back.className='btn sm';back.dataset.member='courses';back.textContent=tr('All courses','அனைத்து வகுப்புகள்');box.append(back);return;
+ if(row?.lesson)box.insertAdjacentHTML('beforeend',btn('series',tr('Test series','தேர்வுத் தொடர்'),id)); const back=document.createElement('button');back.className='btn sm';back.dataset.member='courses';back.textContent=tr('All courses','அனைத்து வகுப்புகள்');box.append(back);return;
  }
  box.style.whiteSpace='pre-wrap';box.textContent=row?.lesson||tr('Locked. This account has no active access.','இந்தக் கணக்கிற்கு அணுகல் இல்லை.');
  }
  }catch{box.textContent=action==='test'?'Test checkout unavailable. Check the Razorpay test credentials and course price.':tr('Could not load. Check your connection and retry.','மீண்டும் முயலவும்.')}
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-member]');if(b)showMember(b.dataset.member,b.dataset.course)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-member]');if(b)showMember(b.dataset.member,b.dataset.course,b.dataset.fee)});
 
 globalThis.DKCloud={userId,record,sync,refreshContent};
 app.addEventListener("click",async e=>{
