@@ -369,18 +369,26 @@ async function showMember(action,id){
  }else if(action==='courses'){
  let query=client.from('dk_courses').select('id,title,price_paise,published').order('title');
  const rows=await read(isAdmin?query:query.eq('published',true));
- box.innerHTML='<h2>'+tr('Premium courses','சிறப்பு வகுப்புகள்')+'</h2><p>'+tr('Free lessons and practice stay open. Payments are not enabled.','இலவச வகுப்புகள் தொடரும். கட்டணம் இன்னும் செயல்படுத்தப்படவில்லை.')+'</p>'+(isAdmin?btn('create','Add course'):'')+(rows.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்')+'</p><div class="row">'+btn('open',isAdmin?'Preview':tr('Check access','அணுகலைச் சரிபார்'),r.id)+(isAdmin?btn('edit','Edit',r.id)+btn('test','Test checkout',r.id):'')+'</div></article>').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>');
- }else if(action==='test'&&isAdmin){
- box.textContent='Preparing administrator test checkout…';
- const call=async fields=>{const result=await read(client.functions.invoke('dk-checkout-test',{body:{course:id,...fields}}));if(result.error)throw Error();return result};
- const order=await call({});
- if(!order.id?.startsWith('rzp_test_'))throw Error();
+ const access=await read(client.from('dk_access').select('course,state,expires_at').eq('student',who));
+ const owned=c=>access.some(x=>x.course===c&&['granted','paid'].includes(x.state)&&(!x.expires_at||Date.parse(x.expires_at)>Date.now()));
+ const ready=!isAdmin&&rows.length>0&&(await read(client.functions.invoke('dk-checkout',{body:{action:'status'}})).catch(()=>null))?.ready===true;
+ box.innerHTML='<h2>'+tr('Premium courses','சிறப்பு வகுப்புகள்')+'</h2><p>'+tr('Free lessons and practice stay open.','இலவச வகுப்புகளும் பயிற்சியும் தொடரும்.')+'</p>'+(isAdmin?btn('create','Add course'):'')+(rows.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+(owned(r.id)?tr('Enrolled','சேர்ந்துள்ளீர்கள்'):'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்'))+'</p><div class="row">'+(isAdmin||owned(r.id)?btn('open',isAdmin?'Preview':tr('Open course','வகுப்பைத் திற'),r.id):ready&&r.price_paise===49900?btn('review',tr('Review purchase','விவரங்கள்'),r.id):tr('Enrolment closed','சேர்க்கை தற்போது இல்லை'))+(isAdmin?btn('edit','Edit',r.id)+btn('test','Test checkout',r.id):'')+'</div></article>').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>');
+ }else if(action==='review'){
+ const c=await read(client.from('dk_courses').select('title').eq('id',id).eq('published',true).eq('price_paise',49900).single());
+ box.innerHTML='<h2>'+E(c.title)+'</h2><p>'+tr('₹499 once for this account. No renewal. Access starts after payment verification.','இந்தக் கணக்கிற்கு ஒருமுறை ₹499. கட்டணம் உறுதியானதும் அணுகலாம்.')+'</p><a target="_blank" rel="noopener" href="privacy.html#courses">'+tr('Payment and refund support','கட்டண உதவி')+'</a>'+btn('buy',tr('Pay ₹499 with Razorpay','₹499 செலுத்தவும்'),id);
+ }else if((action==='test'&&isAdmin)||action==='buy'){
+ const test=action==='test',pending=tr('Payment unconfirmed. If debited, do not pay again. Check Courses or email mdkonlight@gmail.com.','பணம் பிடித்திருந்தால் மீண்டும் செலுத்த வேண்டாம். உதவிக்கு mdkonlight@gmail.com');
+ box.textContent=test?'Preparing test checkout…':tr('Preparing checkout…','காத்திருக்கவும்…');
+ const call=async fields=>{const result=await read(client.functions.invoke(test?'dk-checkout-test':'dk-checkout',{body:{course:id,...fields}}));if(result.error)throw Error();return result};
+ const order=await call(test?{}:{action:'create'});
+ if(order.pending){box.textContent=pending;return}
+ if(!order.id?.startsWith(test?'rzp_test_':'rzp_live_')||(!test&&order.amount!==49900))throw Error();
  if(!window.Razorpay)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://checkout.razorpay.com/v1/checkout.js';script.onload=resolve;script.onerror=reject;document.head.append(script)});
  if(modalDK!==dialog||who!==user?.id)return;
- const checkout=new window.Razorpay({key:order.id,amount:order.amount,currency:'INR',order_id:order.order,name:'DK Lectures · TEST',handler:async r=>{
- try{const res=await call({order:order.order,payment:r.razorpay_payment_id,signature:r.razorpay_signature});box.textContent=res.verified?'Test verified. No real access granted.':'Unverified'}catch{box.textContent='Test payment could not be verified.'}
- },modal:{ondismiss:()=>{box.textContent='Test cancelled.'}}});
- box.textContent='Test only. No real payment or course access.';
+ const checkout=new window.Razorpay({key:order.id,amount:order.amount,currency:'INR',order_id:order.order,name:test?'DK Lectures · TEST':'DK Lectures',handler:async r=>{
+ try{const res=await call({action:"verify",order:order.order,payment:r.razorpay_payment_id,signature:r.razorpay_signature});if(!test){if(res.state==='paid')return showMember('open',id);box.textContent=res.state==='refunded'?'Refunded':pending;return}box.textContent=res.verified?'Test verified. No real access granted.':'Unverified'}catch{box.textContent=test?'Test payment could not be verified.':pending}
+ },modal:{ondismiss:()=>{box.textContent=test?'Test cancelled.':pending}}});
+ box.textContent=test?'Test only. No real payment or course access.':pending;
  dialog.close();dialog.show();checkout.open();
  }else if(action==='open'){
  const row=await read(client.from('dk_course_material').select('lesson').eq('course',id).maybeSingle());
