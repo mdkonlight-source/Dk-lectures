@@ -347,6 +347,45 @@ async function showMember(action,id){
  const box=dialog.querySelector('[data-body]'),status=dialog.querySelector('[role=status]'),who=user.id;
  const read=async q=>{const {data,error}=await q;if(error||who!==user?.id||dialog!==modalDK)throw Error();return data};
  const btn=(a,label,v='')=>'<button class="btn sm" type="button" data-member="'+a+'" data-course="'+E(v)+'">'+label+'</button>';
+
+ const bucket=client.storage.from('dk-course-videos');
+ const recordings=()=>read(client.from('dk_course_videos').select('id,title,section,position,youtube,object_path').eq('course',id).order('position').order('created_at'));
+ const chapterKey=s=>s.match(/^(Chapter|Lesson) \d+(?= • )/)?.[0]||'';
+ function youtubeId(value){
+ try{
+ const u=new URL(value.trim()),host=u.hostname.replace(/^(www\.|m\.|music\.)/,'');
+ if(u.protocol!=='https:'||!['youtube.com','youtu.be','youtube-nocookie.com'].includes(host))return '';
+ const path=u.pathname.split('/');
+ const v=host==='youtu.be'?path[1]:path[1]==='watch'?u.searchParams.get('v'):['shorts','embed','live'].includes(path[1])?path[2]:'';
+ return /^[\w-]{11}$/.test(v||'')?v:'';
+ }catch{return ''}
+ }
+ function player(v,parent){
+ const card=document.createElement('div');card.style.cssText='padding:12px 0;border-bottom:1px solid #dce4f0;overflow-wrap:anywhere';
+ card.innerHTML='<button type="button" class="btn sm" style="white-space:normal;max-width:100%;text-align:left">▶ '+E(v.title)+'</button><div></div>';
+ const play=card.querySelector('button'),slot=card.querySelector('div');
+ play.onclick=async()=>{
+ if(slot.firstChild){slot.replaceChildren();return}
+ play.disabled=true;
+ try{
+ const el=document.createElement(v.youtube?'iframe':'video');
+ el.style.cssText='width:100%;display:block;aspect-ratio:16/9;border:0;border-radius:12px;background:#10182c;margin-top:10px';el.title=v.title;
+ if(v.youtube){
+ el.allowFullscreen=true;el.allow='encrypted-media; picture-in-picture; fullscreen';el.referrerPolicy='strict-origin-when-cross-origin';
+ el.src='https://www.youtube-nocookie.com/embed/'+v.youtube;
+ }else{
+ const {signedUrl}=await read(bucket.createSignedUrl(v.object_path,3600));
+ el.controls=true;el.playsInline=true;el.preload='metadata';el.src=signedUrl;
+ el.onerror=()=>{slot.textContent=tr('Video unavailable. Close and reopen the player.','காணொளியை மீண்டும் திறக்கவும்.')};
+ }
+ slot.replaceChildren(el);
+ if(v.youtube){const a=document.createElement('a');a.href='https://www.youtube.com/watch?v='+v.youtube;a.target='_blank';a.rel='noopener';a.textContent=tr('Watch on YouTube','YouTube இல் பார்க்க');slot.append(a)}
+ }catch{slot.textContent=tr('Could not load video. Check access and retry.','காணொளியைத் திறக்க முடியவில்லை.')}
+ finally{play.disabled=false}
+ };
+ parent.append(card);return card
+ }
+
  const save=(fn)=>{box.querySelector('form').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget;if(f.dataset.busy)return;f.dataset.busy='1';try{await fn(new FormData(f));status.textContent=tr('Saved','சேமிக்கப்பட்டது')}catch{status.textContent=tr('Could not save. Please retry.','மீண்டும் முயலவும்.')}finally{delete f.dataset.busy}}};
  try{
  if(action==='profile'){
@@ -366,6 +405,48 @@ async function showMember(action,id){
  const fields=box.querySelector('form').elements;
  fields.title.value=course?.title||'';fields.lesson.value=material?.lesson||'';fields.listed.checked=!!course?.published;
  save(async d=>{await read(client.rpc('dk_save_course',{course_id:id||null,course_title:d.get('title'),lesson_body:d.get('lesson'),listed:d.has('listed')}));await showMember('courses')});
+
+ }else if(action==='videos'&&isAdmin){
+ const course=await read(client.from('dk_courses').select('title,published').eq('id',id).single());
+ const material=await read(client.from('dk_course_material').select('lesson').eq('course',id).single());
+ const chapters=material.lesson.split(/\r?\n/).filter(chapterKey);
+ const vids=await recordings();
+ box.innerHTML='<h2>Course videos</h2><strong>'+E(course.title)+'</strong><small>'+(course.published?'Published · Changes will be visible to enrolled students.':'Private draft · Only administrators can preview.')+'</small><form class="p4-form"><label>Chapter or lesson<select name="section" style="width:100%;padding:10px;border-radius:8px"><option value="">Course overview</option>'+chapters.map(c=>'<option value="'+E(chapterKey(c))+'">'+E(c)+'</option>').join('')+'</select></label><label>Video title<input name="caption" required maxlength="150" placeholder="Example · Friction, Part 1"></label><label>Play order<input type="number" min="1" max="9999" required name="position" value="'+Math.min(9999,1+Math.max(0,...vids.map(v=>v.position)))+'"></label><label>Source<select name="source" style="width:100%;padding:10px;border-radius:8px"><option value="yt">YouTube link</option><option value="mp4">Upload MP4</option></select></label><div data-yt><label>YouTube video link<input type="url" name="link" placeholder="https://youtu.be/…" required></label><small>Use an embeddable public or unlisted video. Anyone with an unlisted link can share it.</small></div><div data-file hidden><label>Private MP4 · up to 50 MB<input type="file" accept="video/mp4,.mp4" name="clip"></label><small>For longer recordings, use a YouTube link. Keep this window open until the upload finishes.</small></div><p role="status" style="color:#854200"></p><button class="btn" type="submit">Save video</button></form><div class="row">'+btn('open','Preview course',id)+btn('courses','All courses')+'</div><h3>Recordings ('+vids.length+')</h3>';
+ const form=box.querySelector('form'),fields=form.elements,msg=form.querySelector('p'),submit=form.querySelector('button');
+ const changeSource=()=>{const file=fields.source.value==='mp4';box.querySelector('[data-yt]').hidden=file;box.querySelector('[data-file]').hidden=!file;fields.link.required=!file;fields.link.disabled=file;fields.clip.required=file;fields.clip.disabled=!file};
+ fields.source.onchange=changeSource;changeSource();
+ form.onsubmit=async e=>{
+ e.preventDefault();if(submit.disabled)return;
+ const file=fields.source.value==='mp4'?fields.clip.files[0]:null;
+ const yt=file?null:youtubeId(fields.link.value);
+ if(!fields.caption.value.trim()){msg.textContent='Enter a video title.';return}
+ if(!file&&!yt){msg.textContent='Paste a YouTube video link, including https://. Playlist links alone cannot be played.';return}
+ if(file&&(!/\.mp4$/i.test(file.name)||file.size>50000000||!file.size)){msg.textContent='Choose an MP4 up to 50 MB or use a YouTube link.';return}
+ const vid=crypto.randomUUID(),path=file?id+'/'+vid+'.mp4':null;
+ const record={id:vid,course:id,title:fields.caption.value.trim(),section:fields.section.value,position:Number(fields.position.value),youtube:yt,object_path:path};
+ if(course.published&&!confirm('Add this video to the published course?'))return;
+ submit.disabled=true;msg.textContent=file?'Uploading… Please keep this page open.':'Saving…';
+ let uploaded=false;
+ try{
+ if(file){const result=await bucket.upload(path,file,{contentType:'video/mp4',upsert:false,cacheControl:'60'});if(result.error)throw result.error;uploaded=true}
+ const result=await client.from('dk_course_videos').insert(record);
+ if(result.error){if(uploaded&&result.status>=400&&result.status<500)await bucket.remove([path]);throw result.error}
+ if(dialog===modalDK&&user?.id===who){await showMember('videos',id);modalDK?.querySelector('form p')?.replaceChildren('Video saved. Use Preview course to check playback.')}
+ }catch{msg.textContent='Could not confirm the save. Check Recordings before retrying. For uploads check storage and file size.';submit.disabled=false}
+ };
+ for(const v of vids){
+ const group=document.createElement('div');group.className='p4-panel';
+ const label=document.createElement('small');label.textContent=(v.section||'Course overview')+' · '+v.position+' · '+(v.youtube?'YouTube':'MP4');group.append(label);player(v,group);
+ const remove=document.createElement('button');remove.className='btn sm';remove.textContent='Remove video';remove.style.marginTop='8px';
+ remove.onclick=async()=>{
+ if(!confirm('Remove “'+v.title+'” from this course? '+(v.youtube?'The YouTube original stays on YouTube.':'The uploaded file will be deleted.')))return;
+ remove.disabled=true;
+ try{await read(client.from('dk_course_videos').delete().eq('id',v.id).eq('course',id).select('id').single());if(v.object_path)await read(bucket.remove([v.object_path]));await showMember('videos',id)}
+ catch{remove.textContent='Check recordings and storage before retrying.'}
+ };
+ group.append(remove);box.append(group)
+ }
+
  }else if(action==='courses'){
  let query=client.from('dk_courses').select('id,title,price_paise,published').order('title');
  const rows=await read(isAdmin?query:query.eq('published',true));
@@ -378,7 +459,7 @@ async function showMember(action,id){
  for(const [cid,group] of catalogue){const course=rows.find(r=>r.id===cid);if(course)buckets[group].push(course)}
  buckets[3]=rows.filter(r=>!catalogue.some(([cid])=>cid===r.id));
  const labels=[tr('Class 11','வகுப்பு 11'),tr('Class 12','வகுப்பு 12'),tr('Exam preparation','தேர்வுப் பயிற்சி'),tr('Other courses','பிற வகுப்புகள்')];
- box.innerHTML+=buckets.map((items,i)=>items.length?'<h3 style="margin-top:22px;color:#2455a0">'+labels[i]+' · '+items.length+'</h3>'+items.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+(owned(r.id)?tr('Enrolled','சேர்ந்துள்ளீர்கள்'):'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்'))+'</p><div class="row">'+(isAdmin||owned(r.id)?btn('open',isAdmin?'Preview':tr('Open course','வகுப்பைத் திற'),r.id):ready&&r.price_paise===49900?btn('review',tr('Review purchase','விவரங்கள்'),r.id):tr('Enrolment closed','சேர்க்கை தற்போது இல்லை'))+(isAdmin?btn('edit','Edit',r.id)+btn('test','Test checkout',r.id):'')+'</div></article>').join(''):'').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>';
+ box.innerHTML+=buckets.map((items,i)=>items.length?'<h3 style="margin-top:22px;color:#2455a0">'+labels[i]+' · '+items.length+'</h3>'+items.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+(owned(r.id)?tr('Enrolled','சேர்ந்துள்ளீர்கள்'):'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்'))+'</p><div class="row">'+(isAdmin||owned(r.id)?btn('open',isAdmin?'Preview':tr('Open course','வகுப்பைத் திற'),r.id):ready&&r.price_paise===49900?btn('review',tr('Review purchase','விவரங்கள்'),r.id):tr('Enrolment closed','சேர்க்கை தற்போது இல்லை'))+(isAdmin?btn('videos','Add videos',r.id)+btn('edit','Edit',r.id)+btn('test','Test checkout',r.id):'')+'</div></article>').join(''):'').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>';
  }else if(action==='review'){
  const c=await read(client.from('dk_courses').select('title').eq('id',id).eq('published',true).eq('price_paise',49900).single());
  box.innerHTML='<h2>'+E(c.title)+'</h2><p>'+tr('₹499 once for this account. No renewal. Access starts after payment verification.','இந்தக் கணக்கிற்கு ஒருமுறை ₹499. கட்டணம் உறுதியானதும் அணுகலாம்.')+'</p>'+(id==='93b4a821-4d5e-4165-9c61-312441151f99'?'<p>'+tr('Six written lessons with worked examples, Tamil explanations and four final problems.','ஆறு எழுத்துப் பாடங்கள், தமிழ் விளக்கங்கள், படிப்படியான தீர்வுகள் மற்றும் நான்கு பயிற்சிக் கணக்குகள்.')+'</p><p>'+tr('Request a full refund within 7 days of payment. Duplicate charges and unresolved access failures also qualify after 7 days. Email mdkonlight@gmail.com.','7 நாட்களுக்குள் முழுக் கட்டணத்தைத் திரும்பக் கோரலாம். இரட்டைக் கட்டணம் அல்லது தீர்க்கப்படாத அணுகல் பிரச்சினைக்கு அதன் பிறகும் கோரலாம். தொடர்புக்கு mdkonlight@gmail.com.')+'</p>':'')+'<a target="_blank" rel="noopener" href="privacy.html#courses">'+tr('Payment and refund support','கட்டண உதவி')+'</a>'+btn('buy',tr('Pay ₹499 with Razorpay','₹499 செலுத்தவும்'),id);
@@ -398,12 +479,15 @@ async function showMember(action,id){
  dialog.close();dialog.show();checkout.open();
  }else if(action==='open'){
  const row=await read(client.from('dk_course_material').select('lesson').eq('course',id).maybeSingle());
+ const vids=row?.lesson?await recordings().catch(()=>{status.textContent=tr('Could not load recordings. Reopen the course.','காணொளிகள் ஏற்றப்படவில்லை.');return []}):[];
  const sections=(row?.lesson||'').split(/\n+(?=(?:Chapter|Lesson) \d+ • )/);
- if(sections.length>1){
+ if(sections.length>1||vids.length||isAdmin&&row?.lesson){
  const info=document.createElement('p');info.style.whiteSpace='pre-line';info.textContent=sections.shift();box.replaceChildren(info);
+ if(isAdmin)box.insertAdjacentHTML('beforeend',btn('videos','Add videos',id));
+ for(const v of vids.filter(v=>!v.section||!sections.some(s=>chapterKey(s)===v.section)))player(v,box);
  for(const section of sections){
  const [title,...body]=section.split('\n'),item=document.createElement('details'),heading=document.createElement('summary'),content=document.createElement('div');
- item.className='p4-panel';heading.style.cssText='font-weight:700;cursor:pointer;line-height:1.5;padding:8px 0';heading.textContent=title;content.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;padding-block:10px';content.textContent=body.join('\n').trim();item.append(heading,content);box.append(item);
+ item.className='p4-panel';heading.style.cssText='font-weight:700;cursor:pointer;line-height:1.5;padding:8px 0';heading.textContent=title;content.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;padding-block:10px';content.textContent=body.join('\n').trim();item.append(heading);const clips=vids.filter(v=>v.section&&v.section===chapterKey(section));if(clips.length)heading.textContent+=' · ▶ '+clips.length;for(const v of clips)player(v,item);item.append(content);item.ontoggle=()=>{if(!item.open)item.querySelectorAll('video').forEach(el=>el.pause());if(!item.open)item.querySelectorAll('iframe').forEach(el=>el.parentElement.replaceChildren())};box.append(item);
  }
  const back=document.createElement('button');back.className='btn sm';back.dataset.member='courses';back.textContent=tr('All courses','அனைத்து வகுப்புகள்');box.append(back);return;
  }
