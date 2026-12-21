@@ -338,7 +338,7 @@ document.head.append(studioStyle);
 views.courses=()=>{
  if(!user||!isAdmin||recovery)return '<div class="p4-panel"><h2>Manage courses</h2><p>'+ (initializing?'Checking sign-in…':'Sign in with your administrator account to edit courses.')+'</p><a class="btn" href="#account">My account</a></div>';
  queueMicrotask(()=>{if(document.getElementById('dkStudio')&&!document.querySelector('#dkStudio [data-body]'))showMember('courses')});
- return '<section id="dkStudio"><div class="p4-hero"><div><small>DK LECTURES · ADMIN</small><h1>Manage courses</h1><p>Class 11, Class 12 and exam preparation</p></div><a href="#account" class="btn">My account</a></div><div data-work></div></section>';
+ return '<section id="dkStudio"><div class="p4-hero"><div><small>DK LECTURES · ADMIN</small><h1>Manage courses</h1><p>Class 11, Class 12 and exam preparation</p></div><a href="#account" class="btn">My account</a></div><div data-work><button class="btn" data-member="courses">Load courses</button></div></section>';
 };
 function refreshStudio(){if(routeName()==='courses'&&(!isAdmin||!user||recovery||!document.getElementById('dkStudio')))paint()}
 
@@ -347,7 +347,11 @@ views.account=()=>user&&!recovery?(isAdmin?'<a class="btn" href="#courses">Manag
 views.admin=()=>user&&isAdmin?'<div class="row" style="margin-bottom:16px"><button class="btn sm" data-member="roster">Students & progress</button><a class="btn sm" href="#courses">Manage courses</a></div>'+adminView():adminView();
 let modalDK;
 function closeDK(){modalDK?.remove();modalDK=null}
-window.addEventListener("hashchange",closeDK);
+// Routing can mount the editor before the remaining hashchange listeners run.
+window.addEventListener("hashchange",()=>{
+ if(routeName()==='courses' && modalDK?.closest('#dkStudio [data-work]'))return;
+ closeDK();
+});
 async function showMember(action,id){
  if(!user||!client||recovery)return;
  closeDK();
