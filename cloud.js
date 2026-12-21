@@ -372,7 +372,13 @@ async function showMember(action,id){
  const access=await read(client.from('dk_access').select('course,state,expires_at').eq('student',who));
  const owned=c=>access.some(x=>x.course===c&&['granted','paid'].includes(x.state)&&(!x.expires_at||Date.parse(x.expires_at)>Date.now()));
  const ready=!isAdmin&&rows.length>0&&(await read(client.functions.invoke('dk-checkout',{body:{action:'status'}})).catch(()=>null))?.ready===true;
- box.innerHTML='<h2>'+tr('Premium courses','சிறப்பு வகுப்புகள்')+'</h2><p>'+tr('Free lessons and practice stay open.','இலவச வகுப்புகளும் பயிற்சியும் தொடரும்.')+'</p>'+(isAdmin?btn('create','Add course'):'')+(rows.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+(owned(r.id)?tr('Enrolled','சேர்ந்துள்ளீர்கள்'):'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்'))+'</p><div class="row">'+(isAdmin||owned(r.id)?btn('open',isAdmin?'Preview':tr('Open course','வகுப்பைத் திற'),r.id):ready&&r.price_paise===49900?btn('review',tr('Review purchase','விவரங்கள்'),r.id):tr('Enrolment closed','சேர்க்கை தற்போது இல்லை'))+(isAdmin?btn('edit','Edit',r.id)+btn('test','Test checkout',r.id):'')+'</div></article>').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>');
+ box.innerHTML='<h2>'+tr('Premium courses','சிறப்பு வகுப்புகள்')+'</h2><p>'+tr('Free lessons and practice stay open.','இலவச வகுப்புகளும் பயிற்சியும் தொடரும்.')+'</p>'+(isAdmin?btn('create','Add course'):'')+'';
+ const catalogue=[["45cbb73e-b683-4a7a-b0b9-78515778ba87",0],["09a5980a-c730-46c5-aad5-e2f3c21e19d2",0],["9778c0a1-9c5c-4344-8590-02bf29f70e91",0],["59978ea6-e591-42a7-b1d3-7fe6f68e4373",0],["2a673bdc-6afc-4640-88a7-5a56d4ce73ff",0],["834621b1-051a-414a-ab6b-73d6538f23b3",1],["c59c44d4-93d7-469b-bc47-1f45f063d661",1],["2f5fb90e-8762-4e63-a405-a0019fff53e0",1],["fd732574-56b2-42cc-84a0-26021322b07e",1],["4eec1aea-58b4-4318-9f43-39b90a64b9df",1],["f740b78e-2c62-494f-a71d-d613366603f7",2],["9c4237ca-46d5-460a-8d2e-9aee2c188ac2",2]];
+ const buckets=[[],[],[],[]];
+ for(const [cid,group] of catalogue){const course=rows.find(r=>r.id===cid);if(course)buckets[group].push(course)}
+ buckets[3]=rows.filter(r=>!catalogue.some(([cid])=>cid===r.id));
+ const labels=[tr('Class 11','வகுப்பு 11'),tr('Class 12','வகுப்பு 12'),tr('Exam preparation','தேர்வுப் பயிற்சி'),tr('Other courses','பிற வகுப்புகள்')];
+ box.innerHTML+=buckets.map((items,i)=>items.length?'<h3 style="margin-top:22px;color:#2455a0">'+labels[i]+' · '+items.length+'</h3>'+items.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+(owned(r.id)?tr('Enrolled','சேர்ந்துள்ளீர்கள்'):'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்'))+'</p><div class="row">'+(isAdmin||owned(r.id)?btn('open',isAdmin?'Preview':tr('Open course','வகுப்பைத் திற'),r.id):ready&&r.price_paise===49900?btn('review',tr('Review purchase','விவரங்கள்'),r.id):tr('Enrolment closed','சேர்க்கை தற்போது இல்லை'))+(isAdmin?btn('edit','Edit',r.id)+btn('test','Test checkout',r.id):'')+'</div></article>').join(''):'').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>';
  }else if(action==='review'){
  const c=await read(client.from('dk_courses').select('title').eq('id',id).eq('published',true).eq('price_paise',49900).single());
  box.innerHTML='<h2>'+E(c.title)+'</h2><p>'+tr('₹499 once for this account. No renewal. Access starts after payment verification.','இந்தக் கணக்கிற்கு ஒருமுறை ₹499. கட்டணம் உறுதியானதும் அணுகலாம்.')+'</p>'+(id==='93b4a821-4d5e-4165-9c61-312441151f99'?'<p>'+tr('Six written lessons with worked examples, Tamil explanations and four final problems.','ஆறு எழுத்துப் பாடங்கள், தமிழ் விளக்கங்கள், படிப்படியான தீர்வுகள் மற்றும் நான்கு பயிற்சிக் கணக்குகள்.')+'</p><p>'+tr('Request a full refund within 7 days of payment. Duplicate charges and unresolved access failures also qualify after 7 days. Email mdkonlight@gmail.com.','7 நாட்களுக்குள் முழுக் கட்டணத்தைத் திரும்பக் கோரலாம். இரட்டைக் கட்டணம் அல்லது தீர்க்கப்படாத அணுகல் பிரச்சினைக்கு அதன் பிறகும் கோரலாம். தொடர்புக்கு mdkonlight@gmail.com.')+'</p>':'')+'<a target="_blank" rel="noopener" href="privacy.html#courses">'+tr('Payment and refund support','கட்டண உதவி')+'</a>'+btn('buy',tr('Pay ₹499 with Razorpay','₹499 செலுத்தவும்'),id);
@@ -392,6 +398,15 @@ async function showMember(action,id){
  dialog.close();dialog.show();checkout.open();
  }else if(action==='open'){
  const row=await read(client.from('dk_course_material').select('lesson').eq('course',id).maybeSingle());
+ const sections=(row?.lesson||'').split(/\n+(?=(?:Chapter|Lesson) \d+ • )/);
+ if(sections.length>1){
+ const info=document.createElement('p');info.style.whiteSpace='pre-line';info.textContent=sections.shift();box.replaceChildren(info);
+ for(const section of sections){
+ const [title,...body]=section.split('\n'),item=document.createElement('details'),heading=document.createElement('summary'),content=document.createElement('div');
+ item.className='p4-panel';heading.style.cssText='font-weight:700;cursor:pointer;line-height:1.5;padding:8px 0';heading.textContent=title;content.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;padding-block:10px';content.textContent=body.join('\n').trim();item.append(heading,content);box.append(item);
+ }
+ const back=document.createElement('button');back.className='btn sm';back.dataset.member='courses';back.textContent=tr('All courses','அனைத்து வகுப்புகள்');box.append(back);return;
+ }
  box.style.whiteSpace='pre-wrap';box.textContent=row?.lesson||tr('Locked. This account has no active access.','இந்தக் கணக்கிற்கு அணுகல் இல்லை.');
  }
  }catch{box.textContent=action==='test'?'Test checkout unavailable. Check the Razorpay test credentials and course price.':tr('Could not load. Check your connection and retry.','மீண்டும் முயலவும்.')}
