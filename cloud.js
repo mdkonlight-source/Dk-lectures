@@ -18,7 +18,7 @@ const cacheKey=id=>cloudPrefix+"study:"+id;
 const contentKey=cloudPrefix+"public-content";
 const msg=e=>C.clean(e?.message||"Request failed. Please try again.",250);
 const userId=()=>user?.id||null;
-function repaintAccount(){if(routeName()==="account")paint();updateAccountLink()}
+function repaintAccount(){refreshStudio();if(routeName()==="account")paint();updateAccountLink()}
 async function checkGoogle(){
  if(!client||cfg.googleLoginEnabled!==true)return;
  try{
@@ -119,7 +119,7 @@ async function handleSession(session,event){
    else if(routeName()==="admin"&&isAdmin&&!adminLoaded&&!adminBusy)loadAdmin();
    else if(accountChanged||wasAdmin!==isAdmin)repaintAdmin();
    repaintAccount();
-  }catch{if(token===epoch){resetAdmin();repaintAdmin()}}
+  }catch{if(token===epoch){resetAdmin();repaintAdmin();refreshStudio()}}
  }else repaintAdmin()
 }
 async function allContent(publishedOnly){
@@ -330,25 +330,72 @@ views.live=()=>{
  link(DK.youtube+"/streams",tr("All YouTube streams","அனைத்து நேரலைகளும்"))+'</section><section class="feature"><h3>'+tr("Ask about a live class","நேரலை பற்றி கேளுங்கள்")+'</h3><p>'+tr("Share your exam, chapter and question.","தேர்வு, பாடம் மற்றும் கேள்வியை அனுப்புங்கள்.")+'</p>'+link("https://wa.me/919600744408?text=Next%20DK%20Lectures%20live%20class%3F","WhatsApp")+'</section></div>'
 };
 setInterval(()=>{if(routeName()==="live"&&!document.hidden)paint()},60000);
+
+const dkGroups=['Class 11','Class 12','Exam preparation','Other courses'];
+const studioStyle=document.createElement('style');
+studioStyle.textContent='#dkStudio{max-width:1050px;margin:auto;color:#14243f}#dkStudio .p4-panel{min-width:0;overflow-wrap:anywhere}#dkStudio .row{display:flex;gap:9px;flex-wrap:wrap}#dkStudio .btn{width:auto;min-height:42px}#dkStudio .p4-form{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}#dkStudio .dkbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 0}#dkStudio .dkgrid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,325px),1fr))}#dkStudio .dkgrid article{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin:0}#dkStudio article p{margin:0;color:#506078}#dkStudio article .row{margin-top:auto}#dkStudio article .btn:not(:first-child){background:#edf3fd;color:#19498d;border:1px solid #cfddf4}#dkStudio .dkform select,#dkStudio .dkform textarea,#dkStudio .dkform input:not([type=checkbox]){width:100%;padding:12px;border:1px solid #b9cae2;border-radius:10px;font:inherit;background:white;color:#14243f}#dkStudio textarea{line-height:1.7;resize:vertical}#dkStudio summary{cursor:pointer;font-weight:700;padding:10px 0}#dkStudio .dkform details{padding:12px 16px;border:1px solid #d3e0f4;border-radius:12px}#dkStudio button:disabled{opacity:.6}#dkStudio [hidden]{display:none!important}#dkStudio .dkform label{display:grid;gap:6px}#dkStudio .dkform input[type=checkbox]{width:20px;height:20px}#dkStudio .dkform .dklist{display:flex;align-items:center;gap:10px}#dkStudio .dkmsg{color:#96370b}#dkStudio .dkform .dksave{position:sticky;bottom:75px;background:white;padding:12px 0;z-index:2;border-top:1px solid #e0e7f1}@media(min-width:900px){#dkStudio .dkform .dksave{bottom:0}}';
+document.head.append(studioStyle);
+views.courses=()=>{
+ if(!user||!isAdmin||recovery)return '<div class="p4-panel"><h2>Manage courses</h2><p>'+ (initializing?'Checking sign-in…':'Sign in with your administrator account to edit courses.')+'</p><a class="btn" href="#account">My account</a></div>';
+ queueMicrotask(()=>{if(document.getElementById('dkStudio')&&!document.querySelector('#dkStudio [data-body]'))showMember('courses')});
+ return '<section id="dkStudio"><div class="p4-hero"><div><small>DK LECTURES · ADMIN</small><h1>Manage courses</h1><p>Class 11, Class 12 and exam preparation</p></div><a href="#account" class="btn">My account</a></div><div data-work></div></section>';
+};
+function refreshStudio(){if(routeName()==='courses'&&(!isAdmin||!user||recovery||!document.getElementById('dkStudio')))paint()}
+
 const memberButtons=()=>'<div class="row" style="margin:16px 0"><button class="btn sm" data-member="courses">'+tr("Premium courses","சிறப்பு வகுப்புகள்")+'</button><button class="btn sm" data-member="profile">'+tr("Student profile","மாணவர் விவரம்")+'</button></div>';
-views.account=()=>user&&!recovery?memberButtons()+accountView():accountView();
-views.admin=()=>user&&isAdmin?'<div class="row" style="margin-bottom:16px"><button class="btn sm" data-member="roster">Students & progress</button><button class="btn sm" data-member="courses">Manage courses</button></div>'+adminView():adminView();
+views.account=()=>user&&!recovery?(isAdmin?'<a class="btn" href="#courses">Manage courses</a>':'')+memberButtons()+accountView():accountView();
+views.admin=()=>user&&isAdmin?'<div class="row" style="margin-bottom:16px"><button class="btn sm" data-member="roster">Students & progress</button><a class="btn sm" href="#courses">Manage courses</a></div>'+adminView():adminView();
 let modalDK;
 function closeDK(){modalDK?.remove();modalDK=null}
 window.addEventListener("hashchange",closeDK);
 async function showMember(action,id){
  if(!user||!client||recovery)return;
  closeDK();
- const dialog=modalDK=document.createElement('dialog');
+ if(action==='courses'&&isAdmin&&routeName()!=='courses'){location.hash='#courses';return}
+ const target=isAdmin&&document.querySelector('#dkStudio [data-work]');
+ const inline=target&&['courses','create','edit','videos','open','pdfs'].includes(action);
+ const dialog=modalDK=document.createElement(inline?'section':'dialog');
  dialog.style.cssText='width:min(94vw,620px);max-height:86vh;border:1px solid #cdd9ed;border-radius:20px;padding:0;color:#122344;overflow:auto';
  dialog.innerHTML='<div class="p4-panel p4-form"><button type="button" class="btn sm" style="align-self:flex-end;justify-self:end" data-close>× '+tr("Close","மூடு")+'</button><div class="p4-form" data-body>…</div><p role="status"></p></div>';
  dialog.querySelector('[data-close]').onclick=closeDK;
- document.body.append(dialog);dialog.showModal();
+ if(inline){
+ dialog.removeAttribute('style');dialog.innerHTML='<div class="dkbar"><button class="btn sm" data-member="courses">← All courses</button><button class="btn sm" data-member="create">+ Add course</button></div><div class="p4-form" data-body>Loading…</div><p role="status"></p>';
+ if(action==='courses')dialog.querySelector('.dkbar').remove();
+ target.replaceChildren(dialog);window.scrollTo(0,0)
+ }else{document.body.append(dialog);dialog.showModal();if(target)dialog.addEventListener('close',()=>{if(!dialog.open&&dialog===modalDK&&routeName()==='courses')showMember('courses')})}
  const box=dialog.querySelector('[data-body]'),status=dialog.querySelector('[role=status]'),who=user.id;
  const read=async q=>{const {data,error}=await q;if(error||who!==user?.id||dialog!==modalDK)throw Error();return data};
  const btn=(a,label,v='')=>'<button class="btn sm" type="button" data-member="'+a+'" data-course="'+E(v)+'">'+label+'</button>';
 
  const bucket=client.storage.from('dk-course-videos');
+
+ const pdfBucket=client.storage.from('dk-course-pdfs');
+ const prefix=id+'/notes';
+ const listPdfs=async()=>{
+ const all=[];
+ for(let offset=0;;offset+=100){
+ const batch=await read(pdfBucket.list(prefix,{limit:100,offset,sortBy:{column:'name',order:'asc'}}));
+ for(const file of batch){
+ const m=file.name.match(/^([CL]\d+|G)_([a-f0-9-]{36})_(.+)\.pdf$/);
+ if(!m)continue;
+ try{
+ const title=new TextDecoder().decode(Uint8Array.from(atob(m[3].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)));
+ all.push({section:m[1]==='G'?'':(m[1][0]==='C'?'Chapter ':'Lesson ')+m[1].slice(1),title,path:prefix+'/'+file.name});
+ }catch{}
+ }
+ if(batch.length<100)return all.sort((a,b)=>a.title.localeCompare(b.title));
+ }
+ };
+ function pdfLink(pdf,parent){
+ const b=document.createElement('button');b.type='button';b.className='btn sm';b.style.cssText='white-space:normal;overflow-wrap:anywhere;margin:6px 0';b.textContent='PDF · '+pdf.title;
+ b.onclick=async()=>{
+ b.disabled=true;
+ try{const {signedUrl}=await read(pdfBucket.createSignedUrl(pdf.path,300));const a=document.createElement('a');a.href=signedUrl;a.rel='noopener noreferrer';a.target='_blank';a.textContent=tr('Open PDF ↗','PDF திறக்க ↗');b.after(a);a.click();setTimeout(()=>a.remove(),290000)}
+ catch{status.textContent='Could not open this file. Check your access.'}finally{b.disabled=false}
+ };
+ parent.append(b)
+ }
+
  const recordings=()=>read(client.from('dk_course_videos').select('id,title,section,position,youtube,object_path').eq('course',id).order('position').order('created_at'));
  const chapterKey=s=>s.match(/^(Chapter|Lesson) \d+(?= • )/)?.[0]||'';
  function youtubeId(value){
@@ -399,13 +446,88 @@ async function showMember(action,id){
  const rows=await read(client.rpc('dk_roster'));
  box.innerHTML='<h2>Students & progress</h2><p>Opted-in learners · synced activity only</p>'+ (rows.map(r=>'<article class="p4-panel"><h3>'+E(r.nickname)+' · '+E(r.goal)+'</h3><p>'+r.correct+' correct / '+r.practice+' practice attempts · '+r.mocks+' mocks</p><p>'+E(r.access_summary||'Free')+'</p></article>').join('')||'<p>No shared profiles yet.</p>');
  }else if((action==='create'||action==='edit')&&isAdmin){
- const course=id?await read(client.from('dk_courses').select('title,published').eq('id',id).single()):null;
- const material=id?await read(client.from('dk_course_material').select('lesson').eq('course',id).maybeSingle()):null;
- box.innerHTML='<h2>'+(id?'Edit course':'New course')+'</h2><p>₹499 · One-time access per course. Check checkout availability before announcing sales.</p><form class="p4-form"><label>Title<input required name="title" maxlength="140"></label><label>Private lesson text<textarea rows="12" name="lesson" required maxlength="45000"></textarea></label><label class="p4-check"><input type="checkbox" name="listed"> List title and price for students</label><button class="btn">Save course</button></form>';
- const fields=box.querySelector('form').elements;
- fields.title.value=course?.title||'';fields.lesson.value=material?.lesson||'';fields.listed.checked=!!course?.published;
- save(async d=>{await read(client.rpc('dk_save_course',{course_id:id||null,course_title:d.get('title'),lesson_body:d.get('lesson'),listed:d.has('listed')}));await showMember('courses')});
+ const course=id?await read(client.from('dk_courses').select('*').eq('id',id).single()):null;
+ const material=id?await read(client.from('dk_course_material').select('lesson').eq('course',id).single()):null;
+ const parts=('\n'+(material?.lesson||'')).replace(/\r\n/g,'\n').split(/(?=^((?:Chapter|Lesson) \d+ • ))/m);
+ const intro=parts.shift().trim();
+ const chapters=[];
+ while(parts.length){parts.shift();const part=parts.shift();if(!part)break;const [head,...body]=part.split('\n');chapters.push({key:chapterKey(head),title:head.slice(head.indexOf(' • ')+3),text:body.join('\n').trim()})}
+ box.innerHTML='<h2>'+(id?'Edit course':'Add course')+'</h2><form class="p4-form dkform"><label>Course title<input name="heading" maxlength="140" required placeholder="Course name"></label><div class="dkgrid"><label>Category<select name="category">'+dkGroups.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('')+'</select></label><label>Display order<input type="number" min="1" max="9999" required name="sort"></label></div><p>₹499 per student · One-time payment</p><label>Course introduction or lesson text<textarea rows="5" name="intro" placeholder="Your introduction in Tamil or English"></textarea></label><h3>Chapters and lessons</h3><small>Use the arrows to change the order. Chapter numbers stay with their videos and PDFs.</small><div class="p4-form" data-lessons></div><div class="row"><button type="button" class="btn sm" data-new="Chapter">+ Add chapter</button><button type="button" class="btn sm" data-new="Lesson">+ Add lesson</button></div><label class="dklist"><input type="checkbox" name="listed">Publish for real purchases at ₹499</label><small>Leave unchecked to keep this course private. Save before adding recordings or PDFs.</small><div class="dksave"><p class="dkmsg" role="status"></p><div class="row"><button class="btn" type="submit">Save course</button>'+btn('courses','Cancel')+'</div></div></form>';
+ const form=box.querySelector('form'),f=form.elements,host=form.querySelector('[data-lessons]'),msg=form.querySelector('.dkmsg');
+ f.heading.value=course?.title||'';f.category.value=course?.course_group??0;f.sort.value=course?.course_order||100;f.intro.value=intro;f.listed.checked=!!course?.published;
+ const used=new Set(chapters.map(c=>c.key));
+ function addPart(c,open=false){
+ const el=document.createElement('details');el.dataset.key=c.key;el.open=open;
+ el.innerHTML='<summary></summary><div class="p4-form"><label>Title<input required maxlength="180" data-part-title></label><label>Lesson content<textarea rows="8" data-part-body></textarea></label><div class="row"><button type="button" class="btn sm" data-up>↑ Move up</button><button type="button" class="btn sm" data-down>↓ Move down</button><button type="button" class="btn sm" data-remove>Remove</button></div></div>';
+ const name=el.querySelector('input'),label=el.querySelector('summary');name.value=c.title;el.querySelector('textarea').value=c.text;
+ name.oninput=()=>{label.textContent=c.key+' · '+(name.value||'Untitled')};name.oninput();
+ name.oninvalid=()=>el.open=true;
+ el.querySelector('[data-up]').onclick=()=>{if(el.previousElementSibling)host.insertBefore(el,el.previousElementSibling)};
+ el.querySelector('[data-down]').onclick=()=>{if(el.nextElementSibling)host.insertBefore(el.nextElementSibling,el)};
+ el.querySelector('[data-remove]').onclick=()=>{if(confirm('Remove '+c.key+' from this edit? Save to apply.'))el.remove()};
+ host.append(el);if(open)name.focus();
+ }
+ chapters.forEach(c=>addPart(c));
+ for(const button of form.querySelectorAll('[data-new]'))button.onclick=()=>{
+ const kind=button.dataset.new;let n=1;for(const key of used)if(key.startsWith(kind+' '))n=Math.max(n,Number(key.split(' ')[1])+1);
+ const key=kind+' '+n;used.add(key);addPart({key,title:'',text:''},true)
+ };
+ const submit=form.querySelector('[type=submit]');
+ const update=()=>submit.textContent=f.listed.checked?(course?.published?'Save published course':'Publish course'):'Save private draft';f.listed.onchange=update;update();
+ form.onsubmit=async e=>{
+ e.preventDefault();if(submit.disabled)return;
+ const arr=Array.from(host.children),keys=arr.map(el=>el.dataset.key);
+ const title=f.heading.value.trim(),live=f.listed.checked;
+ const chunks=[f.intro.value.trim()];
+ for(const el of arr){
+ const t=el.querySelector('input').value.trim(),b=el.querySelector('textarea').value.trim();
+ if(!t){el.open=true;el.querySelector('input').focus();return}
+ if(/^(Chapter|Lesson) \d+ • /m.test(b)){msg.textContent='Use Add chapter or Add lesson for a new numbered section.';return}
+ chunks.push(el.dataset.key+' • '+t+'\n'+b)
+ }
+ const body=chunks.filter(Boolean).join('\n\n').trim();
+ if(!title||!body||body.length>45000||/^(Chapter|Lesson) \d+ • /m.test(chunks[0])){msg.textContent='Enter a title and introduction or add a chapter. Use the chapter buttons for numbered sections. Maximum 45,000 characters.';return}
+ if((live||course?.published)&&!confirm(live?'Publish these details and enable real ₹499 purchases?':'Unpublish this course? Existing students will lose access while it is private.'))return;
+ submit.disabled=true;msg.textContent='Saving…';
+ try{
+ if(id&&chapters.some(c=>!keys.includes(c.key))){
+ const linked=[...await recordings(),...await listPdfs()].find(v=>v.section&&!keys.includes(v.section)&&chapters.some(c=>c.key===v.section));
+ if(linked){msg.textContent='Remove or reassign attachments before deleting '+linked.section+'.';return}
+ }
+ const result=await client.rpc('dk_edit_course_v2',{cid:id||null,heading:title,body,listed:live,category:Number(f.category.value),sort_number:Number(f.sort.value),old_body:material?.lesson??null,old_title:course?.title??null,old_live:course?.published??null,old_category:course?.course_group??null,old_sort:course?.course_order??null});
+ if(result.error){msg.textContent=result.error.message.includes('Changed since opening')?'This course changed in another tab. Copy your edits and reopen it.':'Could not save. Check your connection and permissions.';return}
+ if(dialog!==modalDK||user?.id!==who)return;
+ const cid=result.data;box.innerHTML='<h2>'+E(title)+'</h2><p>'+(live?'Published · ₹499':'Private draft saved')+'</p><div class="row">'+btn('edit','Edit course',cid)+btn('videos','Add videos',cid)+btn('pdfs','Add PDFs',cid)+btn('open','Preview',cid)+btn('courses','All courses')+'</div>';window.scrollTo(0,0)
+ }catch{msg.textContent='Could not confirm the save. Check your connection.'}finally{submit.disabled=false}
+ };
 
+ }else if(action==='pdfs'&&isAdmin){
+ const course=await read(client.from('dk_courses').select('title,published').eq('id',id).single());
+ const material=await read(client.from('dk_course_material').select('lesson').eq('course',id).single());
+ const pdfs=await listPdfs();
+ box.innerHTML='<h2>Course PDFs</h2><strong>'+E(course.title)+'</strong><small>'+(course.published?'Visible to enrolled students':'Private draft')+'</small><form class="p4-form dkform"><label>Chapter or lesson<select name="section"><option value="">Course overview</option>'+material.lesson.split(/\r?\n/).filter(chapterKey).map(c=>'<option value="'+E(chapterKey(c))+'">'+E(c)+'</option>').join('')+'</select></label><label>PDF title<input name="caption" maxlength="80" required></label><label>PDF file · up to 10 MB<input name="pdf" type="file" accept="application/pdf,.pdf" required></label><p role="status" class="dkmsg"></p><button class="btn" type="submit">Upload PDF</button></form><div class="row">'+btn('open','Preview course',id)+btn('edit','Edit course',id)+btn('courses','All courses')+'</div><h3>Notes ('+pdfs.length+')</h3>';
+ const form=box.querySelector('form'),f=form.elements,msg=form.querySelector('.dkmsg'),submit=form.querySelector('button');
+ form.onsubmit=async e=>{
+ e.preventDefault();if(submit.disabled)return;
+ const file=f.pdf.files[0],name=f.caption.value.trim();
+ if(!name||!file||file.size>10000000||!file.size||!file.name.toLowerCase().endsWith('.pdf')){msg.textContent='Enter a title and select a PDF up to 10 MB.';return}
+ if(course.published&&!confirm('Share this PDF with enrolled students?'))return;
+ submit.disabled=true;msg.textContent='Uploading…';
+ try{
+ if(!(await file.slice(0,5).text()).startsWith('%PDF-')){msg.textContent='Choose a valid PDF file.';return}
+ const section=f.section.value,part=section?section[0]+section.split(' ')[1]:'G';
+ const encoded=btoa(String.fromCharCode(...new TextEncoder().encode(name))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+ await read(pdfBucket.upload(prefix+'/'+part+'_'+crypto.randomUUID()+'_'+encoded+'.pdf',file,{contentType:'application/pdf',upsert:false}));
+ await showMember('pdfs',id)
+ }catch{msg.textContent='Could not confirm upload. Check Notes before retrying.'}finally{submit.disabled=false}
+ };
+ for(const pdf of pdfs){
+ const line=document.createElement('div');line.className='row';line.append(pdf.section||'Course overview');pdfLink(pdf,line);
+ const remove=document.createElement('button');remove.textContent='Remove PDF';remove.className='btn sm';remove.onclick=async()=>{
+ if(!confirm('Permanently remove “'+pdf.title+'” from this course?'))return;
+ try{await read(pdfBucket.remove([pdf.path]));await showMember('pdfs',id)}catch{status.textContent='Could not remove file.'}
+ };line.append(remove);box.append(line)
+ }
  }else if(action==='videos'&&isAdmin){
  const course=await read(client.from('dk_courses').select('title,published').eq('id',id).single());
  const material=await read(client.from('dk_course_material').select('lesson').eq('course',id).single());
@@ -437,6 +559,18 @@ async function showMember(action,id){
  for(const v of vids){
  const group=document.createElement('div');group.className='p4-panel';
  const label=document.createElement('small');label.textContent=(v.section||'Course overview')+' · '+v.position+' · '+(v.youtube?'YouTube':'MP4');group.append(label);player(v,group);
+
+ const edit=document.createElement('button');edit.className='btn sm';edit.textContent='Edit video';edit.style.marginRight='8px';group.append(edit);
+ edit.onclick=()=>{
+ if(group.querySelector('form'))return;
+ const patch=document.createElement('form');patch.className='p4-form dkform';patch.innerHTML='<label>Video title<input name="caption" required maxlength="150"></label><label>Chapter or lesson<select name="section">'+fields.section.innerHTML+'</select></label><label>Play order<input name="position" type="number" min="1" max="9999" required></label>'+(v.youtube?'<label>YouTube link<input type="url" name="link" required></label>':'')+'<p role="status"></p><div class="row"><button class="btn" type="submit">Save changes</button><button class="btn sm" type="button">Cancel</button></div>';
+ group.append(patch);const p=patch.elements;p.caption.value=v.title;p.section.value=v.section;p.position.value=v.position;if(v.youtube)p.link.value='https://youtu.be/'+v.youtube;
+ patch.querySelector('[type=button]').onclick=()=>patch.remove();
+ patch.onsubmit=async e=>{e.preventDefault();const data={title:p.caption.value.trim(),section:p.section.value,position:Number(p.position.value)};if(v.youtube)data.youtube=youtubeId(p.link.value);if(!data.title||v.youtube&&!data.youtube){patch.querySelector('p').textContent='Check the title and video link.';return}
+ if(course.published&&!confirm('Update this recording for enrolled students?'))return;
+ try{await read(client.from('dk_course_videos').update(data).eq('id',v.id).eq('course',id).select('id').single());await showMember('videos',id)}catch{patch.querySelector('p').textContent='Unable to save changes.'}
+ };
+ };
  const remove=document.createElement('button');remove.className='btn sm';remove.textContent='Remove video';remove.style.marginTop='8px';
  remove.onclick=async()=>{
  if(!confirm('Remove “'+v.title+'” from this course? '+(v.youtube?'The YouTube original stays on YouTube.':'The uploaded file will be deleted.')))return;
@@ -448,18 +582,17 @@ async function showMember(action,id){
  }
 
  }else if(action==='courses'){
- let query=client.from('dk_courses').select('id,title,price_paise,published').order('title');
+ let query=client.from('dk_courses').select('id,title,price_paise,published,course_group,course_order').order('course_order').order('title');
  const rows=await read(isAdmin?query:query.eq('published',true));
  const access=await read(client.from('dk_access').select('course,state,expires_at').eq('student',who));
  const owned=c=>access.some(x=>x.course===c&&['granted','paid'].includes(x.state)&&(!x.expires_at||Date.parse(x.expires_at)>Date.now()));
  const ready=!isAdmin&&rows.length>0&&(await read(client.functions.invoke('dk-checkout',{body:{action:'status'}})).catch(()=>null))?.ready===true;
  box.innerHTML='<h2>'+tr('Premium courses','சிறப்பு வகுப்புகள்')+'</h2><p>'+tr('Free lessons and practice stay open.','இலவச வகுப்புகளும் பயிற்சியும் தொடரும்.')+'</p>'+(isAdmin?btn('create','Add course'):'')+'';
- const catalogue=[["45cbb73e-b683-4a7a-b0b9-78515778ba87",0],["09a5980a-c730-46c5-aad5-e2f3c21e19d2",0],["9778c0a1-9c5c-4344-8590-02bf29f70e91",0],["59978ea6-e591-42a7-b1d3-7fe6f68e4373",0],["2a673bdc-6afc-4640-88a7-5a56d4ce73ff",0],["834621b1-051a-414a-ab6b-73d6538f23b3",1],["c59c44d4-93d7-469b-bc47-1f45f063d661",1],["2f5fb90e-8762-4e63-a405-a0019fff53e0",1],["fd732574-56b2-42cc-84a0-26021322b07e",1],["4eec1aea-58b4-4318-9f43-39b90a64b9df",1],["f740b78e-2c62-494f-a71d-d613366603f7",2],["9c4237ca-46d5-460a-8d2e-9aee2c188ac2",2]];
- const buckets=[[],[],[],[]];
- for(const [cid,group] of catalogue){const course=rows.find(r=>r.id===cid);if(course)buckets[group].push(course)}
- buckets[3]=rows.filter(r=>!catalogue.some(([cid])=>cid===r.id));
+ if(inline)box.insertAdjacentHTML('beforeend','<input type="search" aria-label="Find a course" placeholder="Find a course" style="padding:13px;border-radius:12px;border:1px solid #b9cae2">');
+ const buckets=[[],[],[],[]];for(const row of rows)buckets[row.course_group??3].push(row);
  const labels=[tr('Class 11','வகுப்பு 11'),tr('Class 12','வகுப்பு 12'),tr('Exam preparation','தேர்வுப் பயிற்சி'),tr('Other courses','பிற வகுப்புகள்')];
- box.innerHTML+=buckets.map((items,i)=>items.length?'<h3 style="margin-top:22px;color:#2455a0">'+labels[i]+' · '+items.length+'</h3>'+items.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+(owned(r.id)?tr('Enrolled','சேர்ந்துள்ளீர்கள்'):'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்'))+'</p><div class="row">'+(isAdmin||owned(r.id)?btn('open',isAdmin?'Preview':tr('Open course','வகுப்பைத் திற'),r.id):ready&&r.price_paise===49900?btn('review',tr('Review purchase','விவரங்கள்'),r.id):tr('Enrolment closed','சேர்க்கை தற்போது இல்லை'))+(isAdmin?btn('videos','Add videos',r.id)+btn('edit','Edit',r.id)+btn('test','Test checkout',r.id):'')+'</div></article>').join(''):'').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>';
+ box.innerHTML+=buckets.map((items,i)=>items.length?'<h3 style="margin-top:22px;color:#2455a0">'+labels[i]+' · '+items.length+'</h3>'+'<div class="dkgrid">'+items.map(r=>'<article class="p4-panel"><h3>'+E(r.title)+'</h3><p>'+(r.published?'':'Private draft · ')+(owned(r.id)?tr('Enrolled','சேர்ந்துள்ளீர்கள்'):'₹'+(r.price_paise/100)+' · '+tr('One-time payment','ஒருமுறை கட்டணம்'))+'</p><div class="row">'+(isAdmin||owned(r.id)?btn('open',isAdmin?'Preview':tr('Open course','வகுப்பைத் திற'),r.id):ready&&r.price_paise===49900?btn('review',tr('Review purchase','விவரங்கள்'),r.id):tr('Enrolment closed','சேர்க்கை தற்போது இல்லை'))+(isAdmin?btn('edit','Edit course',r.id)+btn('videos','Add videos',r.id)+btn('pdfs','Add PDFs',r.id)+btn('test','Test checkout',r.id):'')+'</div></article>').join('')+'</div>':'').join('')||'<p>'+tr('No premium courses listed yet.','இன்னும் சிறப்பு வகுப்புகள் சேர்க்கப்படவில்லை.')+'</p>';
+ if(inline)box.querySelector('[type=search]').oninput=e=>{const term=e.target.value.trim().toLowerCase();for(const grid of box.querySelectorAll('.dkgrid')){for(const card of grid.children)card.hidden=!card.querySelector('h3').textContent.toLowerCase().includes(term);grid.previousElementSibling.hidden=!grid.querySelector('article:not([hidden])')}};
  }else if(action==='review'){
  const c=await read(client.from('dk_courses').select('title').eq('id',id).eq('published',true).eq('price_paise',49900).single());
  box.innerHTML='<h2>'+E(c.title)+'</h2><p>'+tr('₹499 once for this account. No renewal. Access starts after payment verification.','இந்தக் கணக்கிற்கு ஒருமுறை ₹499. கட்டணம் உறுதியானதும் அணுகலாம்.')+'</p>'+(id==='93b4a821-4d5e-4165-9c61-312441151f99'?'<p>'+tr('Six written lessons with worked examples, Tamil explanations and four final problems.','ஆறு எழுத்துப் பாடங்கள், தமிழ் விளக்கங்கள், படிப்படியான தீர்வுகள் மற்றும் நான்கு பயிற்சிக் கணக்குகள்.')+'</p><p>'+tr('Request a full refund within 7 days of payment. Duplicate charges and unresolved access failures also qualify after 7 days. Email mdkonlight@gmail.com.','7 நாட்களுக்குள் முழுக் கட்டணத்தைத் திரும்பக் கோரலாம். இரட்டைக் கட்டணம் அல்லது தீர்க்கப்படாத அணுகல் பிரச்சினைக்கு அதன் பிறகும் கோரலாம். தொடர்புக்கு mdkonlight@gmail.com.')+'</p>':'')+'<a target="_blank" rel="noopener" href="privacy.html#courses">'+tr('Payment and refund support','கட்டண உதவி')+'</a>'+btn('buy',tr('Pay ₹499 with Razorpay','₹499 செலுத்தவும்'),id);
@@ -479,15 +612,17 @@ async function showMember(action,id){
  dialog.close();dialog.show();checkout.open();
  }else if(action==='open'){
  const row=await read(client.from('dk_course_material').select('lesson').eq('course',id).maybeSingle());
+ const notes=row?.lesson?await listPdfs().catch(()=>{status.textContent='Could not load PDF notes.';return []}):[];
  const vids=row?.lesson?await recordings().catch(()=>{status.textContent=tr('Could not load recordings. Reopen the course.','காணொளிகள் ஏற்றப்படவில்லை.');return []}):[];
  const sections=(row?.lesson||'').split(/\n+(?=(?:Chapter|Lesson) \d+ • )/);
- if(sections.length>1||vids.length||isAdmin&&row?.lesson){
+ if(sections.length>1||notes.length||vids.length||isAdmin&&row?.lesson){
  const info=document.createElement('p');info.style.whiteSpace='pre-line';info.textContent=sections.shift();box.replaceChildren(info);
- if(isAdmin)box.insertAdjacentHTML('beforeend',btn('videos','Add videos',id));
+ if(isAdmin)box.insertAdjacentHTML('beforeend',btn('edit','Edit course',id)+btn('videos','Add videos',id)+btn('pdfs','Add PDFs',id));
+ for(const pdf of notes.filter(p=>!p.section||!sections.some(s=>chapterKey(s)===p.section)))pdfLink(pdf,box);
  for(const v of vids.filter(v=>!v.section||!sections.some(s=>chapterKey(s)===v.section)))player(v,box);
  for(const section of sections){
  const [title,...body]=section.split('\n'),item=document.createElement('details'),heading=document.createElement('summary'),content=document.createElement('div');
- item.className='p4-panel';heading.style.cssText='font-weight:700;cursor:pointer;line-height:1.5;padding:8px 0';heading.textContent=title;content.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;padding-block:10px';content.textContent=body.join('\n').trim();item.append(heading);const clips=vids.filter(v=>v.section&&v.section===chapterKey(section));if(clips.length)heading.textContent+=' · ▶ '+clips.length;for(const v of clips)player(v,item);item.append(content);item.ontoggle=()=>{if(!item.open)item.querySelectorAll('video').forEach(el=>el.pause());if(!item.open)item.querySelectorAll('iframe').forEach(el=>el.parentElement.replaceChildren())};box.append(item);
+ item.className='p4-panel';heading.style.cssText='font-weight:700;cursor:pointer;line-height:1.5;padding:8px 0';heading.textContent=title;content.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;padding-block:10px';content.textContent=body.join('\n').trim();item.append(heading);const clips=vids.filter(v=>v.section&&v.section===chapterKey(section));if(clips.length)heading.textContent+=' · ▶ '+clips.length;for(const v of clips)player(v,item);for(const pdf of notes.filter(p=>p.section&&p.section===chapterKey(section)))pdfLink(pdf,item);item.append(content);item.ontoggle=()=>{if(!item.open)item.querySelectorAll('video').forEach(el=>el.pause());if(!item.open)item.querySelectorAll('iframe').forEach(el=>el.parentElement.replaceChildren())};box.append(item);
  }
  const back=document.createElement('button');back.className='btn sm';back.dataset.member='courses';back.textContent=tr('All courses','அனைத்து வகுப்புகள்');box.append(back);return;
  }
