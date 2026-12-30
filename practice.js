@@ -240,7 +240,7 @@ function makePart(ci,test){
  }
  return enhancePart(paper,ci,test,mix);
 }
-const partTitles=['Core concepts','Numerical applications','Mixed reasoning'];
+const partTitles=[];
 let selectedChapter=0;
 const partBank=DK_PRACTICE.chapters.map((_,i)=>partTitles.map((_,j)=>makePart(i,j)));
 const isPart=id=>typeof id==='string'&&/^dkpt[123]-/.test(id);
@@ -251,7 +251,7 @@ function seriesHome(){
  return back+(seriesExam==="NEET"?seriesView():'<section class="p3-panel"><h2>JEE Main · Physics</h2><p>'+tr("Chapter tests are in preparation.","அத்தியாயத் தேர்வுகள் தயாராகின்றன.")+'</p></section>')+(B.some(q=>q.pyq?.exam?.startsWith(seriesExam))?mockView():"")
 }
 function seriesView(){
- return '<section class="p3-panel" style="margin-bottom:18px"><h2>NEET Physics · Chapter part tests</h2><p>45 questions · 60 min · 180 marks per test. +4 correct, −1 wrong, 0 skipped. Includes graph choices, experimental data and multi-step problems. Treat unspecified parameters as fixed and use the nearest numerical option. After submission, use the revision list to retry missed topics before reading the solutions.</p><label>Choose a chapter<select id="dkpartchapter" style="width:100%;padding:12px;margin:8px 0 16px;border-radius:10px;background:white;color:#163a62">'+DK_PRACTICE.chapters.map((c,i)=>'<option value="'+i+'" '+(i===selectedChapter?'selected':'')+'>'+c.grade+' · '+E(c.name)+'</option>').join('')+'</select></label><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:10px">'+partTitles.map((name,i)=>'<button type="button" class="btn" style="white-space:normal;height:auto;padding:12px" data-p3="part" data-value="'+i+'">Start '+(i+1)+' · '+name+'</button>').join('')+'</div></section>'
+ return '<section class="p3-panel"><h2>NEET Physics</h2><p>No chapter tests available.</p></section>';
 }
 DK_PRACTICE.bank.push(...partBank.flat(2));
  const B=DK_PRACTICE.bank,G=DK_PRACTICE.groups,byId=new Map([...B,...previousItems].map(q=>[q.id,q])),byGroup=new Map(G.map(g=>[g.id,g]));
