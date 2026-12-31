@@ -1,4 +1,4 @@
-const C="dk-courses-live-v23";
+const C="dk-courses-live-v24";
 const F=["./","index.html","data.js","practice-data.js","practice.js?v=35f4352","supabase.min.js","cloud-config.js","cloud-core.js","cloud.js?v=14732eb","manifest.webmanifest","privacy.html","revision-notes.html","favicon.png","icon-192.png","icon-512.png"];
 const scope=self.registration.scope;
 const key=new Set(F.map(path=>new URL(path,scope).href));
@@ -13,3 +13,4 @@ self.addEventListener("fetch",e=>{
   return r
  }).catch(async()=>await caches.match(e.request)||(e.request.mode==="navigate"&&u.pathname===new URL(scope).pathname?await caches.match("index.html"):null)||Response.error()));
 });
+
