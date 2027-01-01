@@ -1,5 +1,5 @@
-const C="dk-courses-live-v27";
-const F=["./","index.html","data.js","practice-data.js","chapter-tests.js?v=4bf18e00ac","practice.js?v=5d9ec52a02","supabase.min.js","cloud-config.js","cloud-core.js","cloud.js?v=14732eb","manifest.webmanifest","privacy.html","revision-notes.html","favicon.png","icon-192.png","icon-512.png"];
+const C="dk-courses-live-v28";
+const F=["./","index.html","data.js","practice-data.js","chapter-tests.js?v=ac8ac49b04","practice.js?v=5d9ec52a02","supabase.min.js","cloud-config.js","cloud-core.js","cloud.js?v=14732eb","manifest.webmanifest","privacy.html","revision-notes.html","favicon.png","icon-192.png","icon-512.png"];
 const scope=self.registration.scope;
 const key=new Set(F.map(path=>new URL(path,scope).href));
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
