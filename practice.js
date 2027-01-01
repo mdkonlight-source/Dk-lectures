@@ -629,6 +629,20 @@ for(const [chap,rev] of Object.entries(globalThis.DK_SOURCE_MODEL_REVIEW||{})){
  partBank[at]=approved;
  extraChapterBanks[chap]={...extraChapterBanks[chap],questions:approved,lesson:rev.lesson??extraChapterBanks[chap]?.lesson,instruction:rev.instruction??extraChapterBanks[chap]?.instruction,qualityReviewed:true,levelReviewed:true};
 }
+// Combined source-model improvements, retaining historic IDs for earlier attempts.
+for(const [chap,rev] of Object.entries(globalThis.DK_FUSION_REVIEW||{})){
+ const at=DK_PRACTICE.chapters.findIndex(c=>c.id===chap);
+ if(at<0||!partBank[at]?.length||!Array.isArray(rev.order)||rev.order.length!==5||!rev.order.every(t=>Array.isArray(t)&&t.length===45))continue;
+ const old=partBank[at].flat(),idMap=new Map(old.map(q=>[q.id,q]));
+ for(const q of rev.replacements||[])if(q?.ncId===chap&&!idMap.has(q.id))idMap.set(q.id,q);
+ const ids=rev.order.flat(),unique=new Set(ids);
+ if(unique.size!==225||ids.some(id=>!idMap.has(id)))continue;
+ const approved=rev.order.map(t=>t.map(id=>{const base=idMap.get(id),patch=rev.refinements?.[id]||{},q={...base,...patch};return {...q,level:canonicalLevel(q)}}));
+ if(approved.flat().some(q=>q.ncId!==chap||!Array.isArray(q.options)||q.options.length!==4||new Set(q.options).size!==4||!Number.isInteger(q.answer)||q.answer<0||q.answer>3||!q.solution))continue;
+ reviewArchive.push(...old.filter(q=>!unique.has(q.id)).map(q=>({...q,level:canonicalLevel(q)})));
+ partBank[at]=approved;
+ extraChapterBanks[chap]={...extraChapterBanks[chap],questions:approved,lesson:rev.lesson??extraChapterBanks[chap]?.lesson,instruction:rev.instruction??extraChapterBanks[chap]?.instruction,qualityReviewed:true,levelReviewed:true};
+}
 const availableChapters=DK_PRACTICE.chapters.map((ch,i)=>({ch,i})).filter(({i})=>partBank[i]?.length===5);
 const partQuestionIds=new Set([...partBank.flat(2),...reviewArchive].map(q=>q.id));
 const chapterMinutes=i=>extraChapterBanks[DK_PRACTICE.chapters[i]?.id]?.minutes||60;
