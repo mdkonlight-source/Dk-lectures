@@ -1,5 +1,5 @@
-const C="dk-courses-live-v32";
-const F=["./","index.html","data.js","practice-data.js","chapter-tests.js?v=c5a3d9c0b8","chapter-tests-2.js?v=572b63d163","chapter-tests-3.js?v=3d9905ea3f","chapter-tests-4.js?v=91d1a760c9","practice.js?v=5d9ec52a02","supabase.min.js","cloud-config.js","cloud-core.js","cloud.js?v=14732eb","manifest.webmanifest","privacy.html","revision-notes.html","favicon.png","icon-192.png","icon-512.png"];
+const C="dk-courses-live-v33";
+const F=["./","index.html","data.js","practice-data.js","chapter-tests.js?v=c5a3d9c0b8","chapter-tests-2.js?v=572b63d163","chapter-tests-3.js?v=3d9905ea3f","chapter-tests-4.js?v=91d1a760c9","chapter-review.js?v=cdd9fd09a0","practice.js?v=9752ae077a","supabase.min.js","cloud-config.js","cloud-core.js","cloud.js?v=14732eb","manifest.webmanifest","privacy.html","revision-notes.html","favicon.png","icon-192.png","icon-512.png"];
 const scope=self.registration.scope;
 const key=new Set(F.map(path=>new URL(path,scope).href));
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
