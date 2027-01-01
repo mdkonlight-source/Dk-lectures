@@ -569,8 +569,26 @@ for(const [chap,config] of Object.entries(extraChapterBanks)){
  const at=DK_PRACTICE.chapters.findIndex(c=>c.id===chap);
  if(at>=0&&Array.isArray(config.questions)&&config.questions.length===5&&config.questions.every(qs=>Array.isArray(qs)&&qs.length===45))partBank[at]=config.questions;
 }
+// Apply the audited Class XI question order atomically per chapter. Keep retired questions
+// available by ID for saved work and in-progress test snapshots.
+const reviewArchive=[];
+const reviewLevels={Easy:"Foundation",Medium:"Standard",Moderate:"Standard",Hard:"Advanced"};
+const canonicalLevel=q=>reviewLevels[q.level]||q.level;
+for(const [chap,rev] of Object.entries(globalThis.DK_CLASS11_REVIEW||{})){
+ const at=DK_PRACTICE.chapters.findIndex(c=>c.id===chap);
+ if(at<0||!partBank[at]?.length||!Array.isArray(rev.order)||rev.order.length!==5||!rev.order.every(t=>Array.isArray(t)&&t.length===45))continue;
+ const old=partBank[at].flat(),idMap=new Map(old.map(q=>[q.id,q]));
+ for(const q of rev.replacements||[])if(q?.ncId===chap&&!idMap.has(q.id))idMap.set(q.id,q);
+ const ids=rev.order.flat(),unique=new Set(ids);
+ if(unique.size!==225||ids.some(id=>!idMap.has(id)))continue;
+ const approved=rev.order.map(t=>t.map(id=>{const base=idMap.get(id),patch=rev.refinements?.[id]||{},q={...base,...patch};return {...q,level:canonicalLevel(q)}}));
+ if(approved.flat().some(q=>q.ncId!==chap||!Array.isArray(q.options)||q.options.length!==4||new Set(q.options).size!==4||!Number.isInteger(q.answer)||q.answer<0||q.answer>3||!q.solution))continue;
+ reviewArchive.push(...old.filter(q=>!unique.has(q.id)).map(q=>({...q,level:canonicalLevel(q)})));
+ partBank[at]=approved;
+ extraChapterBanks[chap]={...extraChapterBanks[chap],questions:approved,lesson:rev.lesson,instruction:rev.instruction,qualityReviewed:true};
+}
 const availableChapters=DK_PRACTICE.chapters.map((ch,i)=>({ch,i})).filter(({i})=>partBank[i]?.length===5);
-const partQuestionIds=new Set(partBank.flat(2).map(q=>q.id));
+const partQuestionIds=new Set([...partBank.flat(2),...reviewArchive].map(q=>q.id));
 const chapterMinutes=i=>extraChapterBanks[DK_PRACTICE.chapters[i]?.id]?.minutes||60;
 const requestedChapter=typeof location!=="undefined"?new URLSearchParams(location.search).get("chapter"):null;
 const directChapter=availableChapters.find(({ch})=>ch.id===requestedChapter);
@@ -589,11 +607,11 @@ function seriesView(){
  const instruction=config?.instruction||'Includes vernier and micrometer diagrams.';
  const choice='<section class="p3-panel"><h2>NEET Physics · Chapter tests</h2><p class="sub">Choose a chapter. Five tests per completed chapter.</p><div class="row" style="flex-wrap:wrap;gap:10px">'+availableChapters.map(({ch,i})=>'<button type="button" class="btn '+(i===selectedChapter?'':'alt')+'" data-p3="seriesChapter" data-value="'+i+'" aria-pressed="'+(i===selectedChapter)+'">'+E(ch.name)+'</button>').join('')+'</div></section>';
  return choice+'<section class="p3-panel" style="margin-top:12px"><small>NEET PHYSICS · CLASS '+(chapter.grade===11?'XI':'XII')+'</small><h2>'+E(chapter.name)+'</h2><p>5 tests · 45 questions each · '+chapterMinutes(selectedChapter)+' minutes · 180 marks</p><p>+4 correct · −1 wrong · 0 skipped. '+E(instruction)+' Practise with solutions or start a timed test.</p></section>'+partTitles.map((name,i)=>{
- const qs=partBank[selectedChapter][i];
- return '<section class="p3-panel" style="margin-top:12px;overflow-wrap:anywhere"><h3>0'+(i+1)+' · '+name+'</h3><p>'+E(lesson[i])+'</p><button class="btn" data-p3="part" data-value="'+i+'">Start test '+(i+1)+'</button><details style="margin-top:16px"><summary style="cursor:pointer;font-weight:700">Learn · 45 questions with solutions</summary>'+qs.map((q,n)=>'<article style="padding:18px 0;border-bottom:1px solid #9995"><strong>'+(n+1)+'. '+notation(q.q)+'</strong>'+pyqDiagram(q)+'<ol type="A">'+q.options.map(o=>'<li style="padding:4px">'+notation(o)+'</li>').join('')+'</ol><details><summary style="cursor:pointer">Check answer &amp; explanation</summary><p><strong>'+String.fromCharCode(65+q.answer)+'. '+notation(q.options[q.answer])+'</strong></p>'+worked(q)+'</details></article>').join('')+'</details></section>'}).join('');
+ const qs=partBank[selectedChapter][i],difficultyMix=config?.qualityReviewed?'<p class="sub">'+["Foundation","Standard","Advanced"].map(l=>qs.filter(q=>q.level===l).length+' '+l.toLowerCase()).join(' · ')+'</p>':'';
+ return '<section class="p3-panel" style="margin-top:12px;overflow-wrap:anywhere"><h3>0'+(i+1)+' · '+name+'</h3><p>'+E(lesson[i])+'</p>'+difficultyMix+'<button class="btn" data-p3="part" data-value="'+i+'">Start test '+(i+1)+'</button><details style="margin-top:16px"><summary style="cursor:pointer;font-weight:700">Learn · 45 questions with solutions</summary>'+qs.map((q,n)=>'<article style="padding:18px 0;border-bottom:1px solid #9995"><strong>'+(n+1)+'. '+notation(q.q)+'</strong>'+pyqDiagram(q)+'<ol type="A">'+q.options.map(o=>'<li style="padding:4px">'+notation(o)+'</li>').join('')+'</ol><details><summary style="cursor:pointer">Check answer &amp; explanation</summary><p><strong>'+String.fromCharCode(65+q.answer)+'. '+notation(q.options[q.answer])+'</strong></p>'+worked(q)+'</details></article>').join('')+'</details></section>'}).join('');
 }
 DK_PRACTICE.bank.push(...partBank.flat(2));
- const B=DK_PRACTICE.bank,G=DK_PRACTICE.groups,byId=new Map([...B,...previousItems].map(q=>[q.id,q])),byGroup=new Map(G.map(g=>[g.id,g]));
+ const B=DK_PRACTICE.bank,G=DK_PRACTICE.groups,byId=new Map([...B,...reviewArchive,...previousItems].map(q=>[q.id,q])),byGroup=new Map(G.map(g=>[g.id,g]));
 const key="dk-phase3-study-v1",mockKey="dk-phase3-active-mock-v1";
 const baseBank=[...B];let accountScope=null;const activeKey=()=>accountScope?mockKey+":"+accountScope:mockKey;
 let storageOK=true;
@@ -699,7 +717,7 @@ function syncMock(r){
 
 function selectOptions(values,current){return values.map(([value,label])=>'<option value="'+E(value)+'" '+(current===value?"selected":"")+'>'+E(label)+'</option>').join("")}
 function filters(){return '<div class="p3-filters"><label>'+tr("Chapter","அத்தியாயம்")+'<select id="p3-group">'+chapterOptions(group)+'</select></label><label>'+tr("Difficulty","கடின நிலை")+'<select id="p3-level">'+selectOptions([["all",tr("Any level","அனைத்து நிலைகள்")],...["Foundation","Standard","Advanced"].map(l=>[l,levelName(l)])],difficulty)+'</select></label><label>'+tr("Question type","வினா வகை")+'<select id="p3-kind">'+selectOptions([["all",tr("All types","அனைத்து வகைகள்")],["mcq",tr("Single correct","ஒரு சரியான விடை")],["numeric",tr("Numerical","எண்ணியல்")],["multi",tr("Multiple correct","பல சரியான விடைகள்")]],kind)+'</select></label><label>'+tr("Search","தேடல்")+'<input type="search" id="p3-query" value="'+E(query)+'" placeholder="'+tr("e.g. momentum","எ.கா. momentum")+'"></label></div>'}
-function matching(){let list=B.filter(q=>(!onlyBook||saved.bookmarks.includes(q.id))&&chapterMatches(q,group)&&(difficulty==="all"||q.level===difficulty)&&(kind==="all"||q.type===kind)&&(!query||(q.q+" "+q.solution+" "+questionChapterName(q)+(q.pyq?" "+q.pyq.year+" "+q.pyq.topic+" "+q.pyq.session:"")).toLowerCase().includes(query.trim().toLowerCase())));if(tab!=="papers")return list;return list.filter(q=>q.pyq&&q.pyq.exam===pyqExam&&(!figuresOnly||q.pyq.diagramUrl||q.pyq.solutionDiagramUrl)&&(pyqYear==="all"||String(q.pyq.year)===pyqYear)&&chapterMatches(q,pyqTopic)&&(pyqSession==="all"||q.pyq.session===pyqSession)&&(pyqType==="all"||q.type===pyqType)&&(pyqStatus==="all"||q.id===pyqReviewId||(pyqStatus==="new"&&!saved.attempts[q.id])||(pyqStatus==="missed"&&saved.attempts[q.id]?.lastCorrect===false))).sort((a,b)=>(pyqSort==="oldest"?a.pyq.year-b.pyq.year:b.pyq.year-a.pyq.year)||String(a.pyq.session??"").localeCompare(String(b.pyq.session??""))||a.pyq.number-b.pyq.number)}
+function matching(){let list=(onlyBook?[...B,...reviewArchive]:B).filter(q=>(!onlyBook||saved.bookmarks.includes(q.id))&&chapterMatches(q,group)&&(difficulty==="all"||canonicalLevel(q)===difficulty)&&(kind==="all"||q.type===kind)&&(!query||(q.q+" "+q.solution+" "+questionChapterName(q)+(q.pyq?" "+q.pyq.year+" "+q.pyq.topic+" "+q.pyq.session:"")).toLowerCase().includes(query.trim().toLowerCase())));if(tab!=="papers")return list;return list.filter(q=>q.pyq&&q.pyq.exam===pyqExam&&(!figuresOnly||q.pyq.diagramUrl||q.pyq.solutionDiagramUrl)&&(pyqYear==="all"||String(q.pyq.year)===pyqYear)&&chapterMatches(q,pyqTopic)&&(pyqSession==="all"||q.pyq.session===pyqSession)&&(pyqType==="all"||q.type===pyqType)&&(pyqStatus==="all"||q.id===pyqReviewId||(pyqStatus==="new"&&!saved.attempts[q.id])||(pyqStatus==="missed"&&saved.attempts[q.id]?.lastCorrect===false))).sort((a,b)=>(pyqSort==="oldest"?a.pyq.year-b.pyq.year:b.pyq.year-a.pyq.year)||String(a.pyq.session??"").localeCompare(String(b.pyq.session??""))||a.pyq.number-b.pyq.number)}
 function bankView(){const found=matching();pointer=Math.max(0,Math.min(pointer,found.length-1));const q=found[pointer];return '<section class="p3-bankhead"><h2>'+tr(onlyBook?"Saved questions":"Question bank",onlyBook?"சேமித்த வினாக்கள்":"வினா வங்கி")+'</h2><p class="sub">'+tr("Filter by topic, solve at your own pace and check a worked explanation. Questions and solutions are in English.","தலைப்பைத் தேர்ந்து பயிற்சி செய்யுங்கள். வினாக்களும் விளக்கங்களும் ஆங்கிலத்தில் உள்ளன.")+'</p>'+filters()+'</section><div id="p3-bank-results">'+bankQuestion(found,q)+'</div>'}
 function publicMeta(value){
  const label=String(value??"").trim();
