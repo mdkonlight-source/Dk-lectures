@@ -802,7 +802,31 @@ function planeDiagram(d){
  return out+'</svg></figure>';
 }
 
- function pyqDiagram(q){if(q.diagram)return planeDiagram(q.diagram);if(q.graph)return chapterLineGraph(q.graph);if(q.figureCode)return instrumentSketch(q.figureCode);if(q.graphs)return graphChoices(q);return q.pyq?.diagramUrl?'<figure style="margin:12px 0"><img style="max-width:100%;max-height:400px;object-fit:contain" loading="lazy" referrerpolicy="no-referrer" src="'+E(q.pyq.diagramUrl)+'" alt="Diagram for this Physics question"><figcaption class="p3-help">'+tr("Question diagram","வினா விளக்கப்படம்")+'</figcaption></figure>':""}
+ // Original Laws of Motion schematics; closed set of SVG primitives, escaped labels.
+function lomDiagram(d){
+ const p={ink:'#203b50',muted:'#536c7c',teal:'#007a83',orange:'#b85718',blue:'#d8edf8',gold:'#fbe5b8',ground:'#e8eef3'};
+ const n=v=>Number.isFinite(Number(v))?String(Math.round(Number(v)*100)/100):'0';
+ const col=k=>p[k]||p.ink;
+ const stroke=(c,w=2)=>' stroke="'+col(c)+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round"';
+ function line(x,y,X,Y,c,w=2){return '<line x1="'+n(x)+'" y1="'+n(y)+'" x2="'+n(X)+'" y2="'+n(Y)+'"'+stroke(c,w)+'/>'}
+ function arrow(x,y,X,Y,c){
+  const a=Math.atan2(Y-y,X-x),l=11,b=.48,pts=[[X,Y],[X-l*Math.cos(a-b),Y-l*Math.sin(a-b)],[X-l*Math.cos(a+b),Y-l*Math.sin(a+b)]];
+  return line(x,y,X,Y,c,3)+'<polygon points="'+pts.map(a=>a.map(n).join(',')).join(' ')+'" fill="'+col(c)+'"/>';
+ }
+ let s='<figure style="margin:12px 0;max-width:650px"><svg role="img" aria-label="'+E(d.alt)+'" viewBox="0 0 560 245" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;height:auto;border-radius:9px;background:#f8fbfc"><rect width="560" height="245" rx="8" fill="#f8fbfc"/>';
+ for(const item of d.items||[]){
+  const [kind,...a]=item;
+  if(kind==='line')s+=line(...a);
+  else if(kind==='arrow')s+=arrow(...a);
+  else if(kind==='rect'){const[x,y,w,h,c]=a;s+='<rect x="'+n(x)+'" y="'+n(y)+'" width="'+n(w)+'" height="'+n(h)+'" rx="3" fill="'+col(c)+'"'+stroke('ink',1.5)+'/>'}
+  else if(kind==='circle'){const[x,y,r,c]=a;s+='<circle cx="'+n(x)+'" cy="'+n(y)+'" r="'+n(r)+'" fill="'+col(c)+'"'+stroke('ink',1.5)+'/>'}
+  else if(kind==='poly'){const[pts,c]=a;s+='<polygon points="'+pts.map(a=>a.map(n).join(',')).join(' ')+'" fill="'+col(c)+'"'+stroke('ink',1.5)+'/>'}
+  else if(kind==='text'){const[x,y,label,c,align]=a;s+='<text x="'+n(x)+'" y="'+n(y)+'" fill="'+col(c)+'" font-size="15" font-weight="600" text-anchor="'+(['start','end','middle'].includes(align)?align:'middle')+'">'+E(label)+'</text>'}
+ }
+ return s+'</svg></figure>';
+}
+
+ function pyqDiagram(q){if(q.diagram?.kind==="lom")return lomDiagram(q.diagram);if(q.diagram)return planeDiagram(q.diagram);if(q.graph)return chapterLineGraph(q.graph);if(q.figureCode)return instrumentSketch(q.figureCode);if(q.graphs)return graphChoices(q);return q.pyq?.diagramUrl?'<figure style="margin:12px 0"><img style="max-width:100%;max-height:400px;object-fit:contain" loading="lazy" referrerpolicy="no-referrer" src="'+E(q.pyq.diagramUrl)+'" alt="Diagram for this Physics question"><figcaption class="p3-help">'+tr("Question diagram","வினா விளக்கப்படம்")+'</figcaption></figure>':""}
  function solutionDiagram(q){return q.pyq?.solutionDiagramUrl?'<figure style="margin:12px 0"><img style="max-width:100%;max-height:400px;object-fit:contain" loading="lazy" referrerpolicy="no-referrer" src="'+E(q.pyq.solutionDiagramUrl)+'" alt="Worked solution diagram"></figure>':""}
  function bankQuestion(found,q){if(!q)return '<div class="empty">'+tr("No questions match your filters.","இந்த வடிகட்டலுக்கு வினாக்கள் இல்லை.")+'<div class="row" style="justify-content:center;margin-top:12px">'+action("reset",tr("Clear filters","வடிகட்டலை நீக்கு"))+'</div></div>';let bookmarked=saved.bookmarks.includes(q.id);return '<div class="p3-study-layout"><div class="p3-panel p3-question"><div class="p3-qtop"><div><div class="p3-kicker">'+E(questionChapterName(q))+'</div>'+(q.type==="mcq"?"":'<span class="p3-chip">'+typeName(q)+'</span>')+'</div>'+action("bookmark",bookmarked?tr("★ Saved","★ சேமித்தது"):tr("☆ Save","☆ சேமி"),"btn alt sm",'data-id="'+q.id+'" aria-pressed="'+bookmarked+'"')+'</div><div class="p3-progress"><i style="width:'+((pointer+1)/found.length*100)+'%"></i></div><div class="p3-qcount">'+(pointer+1)+' / '+found.length+(examMeta(q)?' · '+E(examMeta(q)):'')+'</div><h3 class="p3-stem" style="white-space:pre-wrap">'+notation(q.q)+'</h3>'+pyqDiagram(q)+(q.type==="multi"?'<p class="p3-help">'+tr("Choose every correct option.","சரியான அனைத்து விடைகளையும் தேர்ந்தெடு.")+'</p>':'')+options(q,chosen,checked,checked)+(checked?solution(q,chosen):'')+'<div class="p3-controls">'+action("prev",tr("← Previous","← முந்தையது"),"btn alt sm",pointer===0?"disabled":"")+(q.type!=="mcq"?action("check",checked?tr("Checked","சரிபார்க்கப்பட்டது"):tr("Submit answer","விடையைச் சரிபார்"),"btn",checked?"disabled":""):"")+(checked?action("retry",tr("Try again","மீண்டும் முயற்சி")):"")+action("next",tr("Next →","அடுத்து →"),"btn alt sm",pointer===found.length-1?"disabled":"")+'</div><p class="p3-help" id="p3-error" role="status"></p>'+pyqDetails(q)+'</div><aside class="p3-panel p3-aside"><h3>'+tr("Question navigator","வினா வழிகாட்டி")+'</h3><p class="p3-help">'+tr("Choose a question. Green = last attempt correct; amber = review.","வினாவைத் தேர்வு செய். பச்சை = சரி; மஞ்சள் = திருப்புதல்.")+'</p><div class="p3-palette">'+found.map((v,i)=>({v,i})).filter(({i})=>found.length<=80||i===0||i===found.length-1||Math.abs(i-pointer)<=18).map(({v,i})=>'<button type="button" data-p3="jump" data-value="'+i+'" class="p3-square '+(i===pointer?"current ":"")+(saved.attempts[v.id]?(saved.attempts[v.id].lastCorrect?"complete":"review"):"")+'" aria-label="'+tr("Question","வினா")+' '+(i+1)+'" '+(i===pointer?'aria-current="step"':'')+'>'+(i+1)+'</button>').join("")+'</div></aside></div>'}
 function checkPYQ(q){if(checked)return;if(!attempted(q,chosen)){const el=document.getElementById("p3-error");if(el)el.textContent=tr("Select or enter an answer first.","முதலில் விடையை அளிக்கவும்.");return}checked=true;rememberQuestion(q);const ok=correct(q,chosen);pyqReviewId=q.id;log(q,ok,"pyq");save();cloudRecord("attempt",{questionId:q.id,correct:ok});refreshBankOnly()}
