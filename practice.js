@@ -601,6 +601,20 @@ for(const [chap,rev] of Object.entries(globalThis.DK_LEVEL_REVIEW||{})){
  partBank[at]=approved;
  extraChapterBanks[chap]={...extraChapterBanks[chap],questions:approved,lesson:rev.lesson,instruction:rev.instruction,qualityReviewed:true,levelReviewed:true};
 }
+// Full-bank question quality review; archive prior IDs for students.
+for(const [chap,rev] of Object.entries(globalThis.DK_FULL_QUALITY_REVIEW||{})){
+ const at=DK_PRACTICE.chapters.findIndex(c=>c.id===chap);
+ if(at<0||!partBank[at]?.length||!Array.isArray(rev.order)||rev.order.length!==5||!rev.order.every(t=>Array.isArray(t)&&t.length===45))continue;
+ const old=partBank[at].flat(),idMap=new Map(old.map(q=>[q.id,q]));
+ for(const q of rev.replacements||[])if(q?.ncId===chap&&!idMap.has(q.id))idMap.set(q.id,q);
+ const ids=rev.order.flat(),unique=new Set(ids);
+ if(unique.size!==225||ids.some(id=>!idMap.has(id)))continue;
+ const approved=rev.order.map(t=>t.map(id=>{const base=idMap.get(id),patch=rev.refinements?.[id]||{},q={...base,...patch};return {...q,level:canonicalLevel(q)}}));
+ if(approved.flat().some(q=>q.ncId!==chap||!Array.isArray(q.options)||q.options.length!==4||new Set(q.options).size!==4||!Number.isInteger(q.answer)||q.answer<0||q.answer>3||!q.solution))continue;
+ reviewArchive.push(...old.filter(q=>!unique.has(q.id)).map(q=>({...q,level:canonicalLevel(q)})));
+ partBank[at]=approved;
+ extraChapterBanks[chap]={...extraChapterBanks[chap],questions:approved,lesson:rev.lesson,instruction:rev.instruction,qualityReviewed:true,levelReviewed:true};
+}
 const availableChapters=DK_PRACTICE.chapters.map((ch,i)=>({ch,i})).filter(({i})=>partBank[i]?.length===5);
 const partQuestionIds=new Set([...partBank.flat(2),...reviewArchive].map(q=>q.id));
 const chapterMinutes=i=>extraChapterBanks[DK_PRACTICE.chapters[i]?.id]?.minutes||60;
@@ -768,10 +782,10 @@ function resumeOption(){
  const latest=byId.get(lastQuestionId);
  return latest?.pyq&&examNames.includes(latest.pyq.exam)?action("resume",tr("Resume practice","பயிற்சியைத் தொடர்க"),"btn alt sm"):"";
 }
-function chapterLineGraph(g){let points=g.series.flatMap(s=>s.points),xs=[...new Set(points.map(p=>p[0]))].sort((a,b)=>a-b),ys=[...new Set([0,...points.map(p=>p[1])])].sort((a,b)=>a-b),maxX=Math.max(...xs),minY=Math.min(0,...ys),maxY=Math.max(0,...ys);if(minY===maxY)maxY=minY+1;
-const W=540,H=240,left=66,right=18,top=39,bottom=44,pw=W-left-right,ph=H-top-bottom,px=x=>left+pw*x/(maxX||1),py=y=>top+ph*(maxY-y)/(maxY-minY),f=n=>Number(n.toFixed(3)).toString(),zero=py(0);let out='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+E(g.y+' versus '+g.x+'. '+g.series.map(s=>'Line '+s.name+': '+s.points.map(p=>'('+p.join(', ')+')').join(', ')).join('; '))+'" xmlns="http://www.w3.org/2000/svg"><rect width="'+W+'" height="'+H+'" fill="#fbfdff"/><text x="18" y="20" font-size="14" font-weight="650" fill="#102439">'+E(g.y)+'</text>';
-ys.forEach(y=>{let Y=py(y);out+='<path d="M'+left+' '+Y+' H'+(W-right)+'" stroke="#d8e3eb" stroke-dasharray="3 3"/><text x="'+(left-10)+'" y="'+(Y+4)+'" fill="#526578" text-anchor="end" font-size="12">'+E(f(y))+'</text>'});
-xs.forEach(x=>{let X=px(x);out+='<path d="M'+X+' '+top+' V'+(H-bottom)+'" stroke="#d8e3eb" stroke-dasharray="3 3"/><text x="'+X+'" y="'+(H-bottom+17)+'" fill="#526578" text-anchor="middle" font-size="12">'+E(f(x))+'</text>'});
+function chapterLineGraph(g){let points=g.series.flatMap(s=>s.points),xs=[...new Set(points.map(p=>p[0]))].sort((a,b)=>a-b),ys=[...new Set([0,...points.map(p=>p[1])])].sort((a,b)=>a-b),xTicks=g.xTicks||xs,yTicks=g.yTicks||ys,minX=g.xMin??0,maxX=Math.max(...xs,...xTicks),minY=Math.min(0,...ys,...yTicks),maxY=Math.max(0,...ys,...yTicks);if(minY===maxY)maxY=minY+1;
+const W=540,H=240,left=66,right=18,top=39,bottom=44,pw=W-left-right,ph=H-top-bottom,px=x=>left+pw*(x-minX)/((maxX-minX)||1),py=y=>top+ph*(maxY-y)/(maxY-minY),f=n=>Number(n.toFixed(3)).toString(),zero=py(0);let out='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+E(g.y+' versus '+g.x+'. '+g.series.map(s=>'Line '+s.name+': '+s.points.map(p=>'('+p.join(', ')+')').join(', ')).join('; '))+'" xmlns="http://www.w3.org/2000/svg"><rect width="'+W+'" height="'+H+'" fill="#fbfdff"/><text x="18" y="20" font-size="14" font-weight="650" fill="#102439">'+E(g.y)+'</text>';
+yTicks.forEach(y=>{let Y=py(y);out+='<path d="M'+left+' '+Y+' H'+(W-right)+'" stroke="#d8e3eb" stroke-dasharray="3 3"/><text x="'+(left-10)+'" y="'+(Y+4)+'" fill="#526578" text-anchor="end" font-size="12">'+E(f(y))+'</text>'});
+xTicks.forEach(x=>{let X=px(x);out+='<path d="M'+X+' '+top+' V'+(H-bottom)+'" stroke="#d8e3eb" stroke-dasharray="3 3"/><text x="'+X+'" y="'+(H-bottom+17)+'" fill="#526578" text-anchor="middle" font-size="12">'+E(f(x))+'</text>'});
 out+='<path d="M'+left+' '+top+' V'+(H-bottom)+' M'+left+' '+zero+' H'+(W-right)+'" fill="none" stroke="#102439" stroke-width="1.5"/><text x="'+(W/2)+'" y="'+(H-6)+'" font-size="13" text-anchor="middle" fill="#102439">'+E(g.x)+'</text>';
 g.series.forEach((s,k)=>{const color=k===0?'#087986':'#ad6413';out+='<polyline points="'+s.points.map(p=>px(p[0])+','+py(p[1])).join(' ')+'" fill="none" stroke="'+color+'" stroke-width="3" stroke-linejoin="round"'+(k?' stroke-dasharray="7 4"':'')+'/>';s.points.forEach(p=>out+='<circle cx="'+px(p[0])+'" cy="'+py(p[1])+'" r="3.5" fill="'+color+'"/>');if(g.series.length>1){let x=360+k*74;out+='<line x1="'+x+'" y1="18" x2="'+(x+22)+'" y2="18" stroke="'+color+'" stroke-width="3"'+(k?' stroke-dasharray="7 4"':'')+'/><text x="'+(x+27)+'" y="22" font-size="13" font-weight="700" fill="'+color+'">'+s.name+'</text>'}});
 return '<figure style="margin:12px 0;max-width:620px">'+out.replace('<svg ','<svg style="display:block;width:100%;height:auto;background:#fbfdff;border-radius:8px" ')+'</svg></figure>'}
